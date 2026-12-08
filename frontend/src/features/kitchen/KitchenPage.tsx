@@ -1,14 +1,12 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api/client'
-import { Card, CardHeader, CardTitle, CardBody, StatValue, StatLabel } from '../../components/ui/Card'
+import { Card, CardHeader, CardTitle, CardBody } from '../../components/ui/Card'
 import { Table, Thead, Tbody, Tr, Th, Td } from '../../components/ui/Table'
 import { Button } from '../../components/ui/Button'
 import { Badge } from '../../components/ui/Badge'
-import { Modal } from '../../components/ui/Modal'
-import { formatWeight, formatNumber, formatCurrency } from '../../utils/format'
-import { formatExpiryBadge } from '../../utils/date'
-import { Utensils, AlertTriangle, TrendingUp, ChefHat, Plus, Minus, RefreshCw } from 'lucide-react'
+import { formatWeight, formatCurrency } from '../../utils/format'
+import { AlertTriangle, ChefHat, Plus, Minus, RefreshCw } from 'lucide-react'
 import { clsx } from 'clsx'
 
 interface Dish {
@@ -30,24 +28,28 @@ interface Dish {
   }>
 }
 
-interface RecommendationResponse {
-  priority_dishes: Array<{
-    dish_id: number
-    dish_code: string
-    dish_name: string
-    category: string | null
-    sale_price: number
-    available_portions: number
-    urgency_score: number
-    expiring_ingredients: Array<{
-      batch_id: number
-      batch_number: string
-      product_name: string
-      quantity_remaining: number
-      unit: string
-      days_until_expiry: number
-    }>
+interface PriorityDish {
+  dish_id: number
+  dish_code: string
+  dish_name: string
+  category: string | null
+  sale_price: number
+  available_portions: number
+  urgency_score: number
+  expiring_ingredients: Array<{
+    batch_id: number
+    batch_number: string
+    product_id: number
+    product_name: string
+    product_sku: string
+    quantity_remaining: number
+    unit: string
+    days_until_expiry: number
   }>
+}
+
+interface RecommendationResponse {
+  priority_dishes: PriorityDish[]
   expiring_today: Array<any>
   expiring_soon: Array<any>
   total_expiring_value: number
@@ -74,6 +76,18 @@ export function KitchenPage() {
     queryFn: () => api.get('/stop-list', { params: { active_only: true } }).then(r => r.data),
   })
 
+  // Derived data for recommendations tab
+  const priorityDishes = recommendations?.priority_dishes ?? []
+  const expiringToday = recommendations?.expiring_today ?? []
+
+  const resolveStopListMutation = useMutation({
+    mutationFn: (entryIds: number[]) => api.post('/stop-list/resolve', { entry_ids: entryIds, resolved_by: 1 }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['stop-list'] })
+      queryClient.invalidateQueries({ queryKey: ['dishes'] })
+    },
+  })
+
   const prepareMutation = useMutation({
     mutationFn: ({ dishId, portions }: { dishId: number; portions: number }) =>
       api.post('/stock/prepare', { dish_id: dishId, portions }),
@@ -93,8 +107,32 @@ export function KitchenPage() {
     },
   })
 
-  const handlePrepare = (dish: Dish) => {
-    setPreparingDish(dish)
+  const isPriorityDish = (dish: Dish | PriorityDish): dish is PriorityDish => {
+    return 'dish_id' in dish && 'dish_code' in dish && 'dish_name' in dish;
+  }
+
+  const handlePrepare = (dish: Dish | PriorityDish) => {
+    // Convert PriorityDish to Dish format for preparation
+    const dishData: Dish = isPriorityDish(dish) ? {
+      id: dish.dish_id,
+      code: dish.dish_code,
+      name: dish.dish_name,
+      category: dish.category,
+      sale_price: dish.sale_price,
+      is_active: true,
+      available_portions: dish.available_portions,
+      is_in_stop_list: false,
+      stop_list_reason: null,
+      recipe_items: dish.expiring_ingredients?.map(ing => ({
+        id: ing.batch_id,
+        product_id: ing.product_id,
+        quantity_per_portion: 0, // Not available in PriorityDish
+        unit: ing.unit,
+        product: { name: ing.product_name, sku: ing.product_sku, unit: ing.unit }
+      })) ?? [],
+    } : dish;
+
+    setPreparingDish(dishData)
     setPortions(1)
   }
 
@@ -123,7 +161,7 @@ export function KitchenPage() {
         {[
           { id: 'menu', label: 'Меню', count: dishes?.filter(d => d.is_active).length },
           { id: 'stoplist', label: 'Стоп-лист', count: stopList?.length },
-          { id: 'recommendations', label: 'Рекомендации', count: recommendations?.priority_dishes?.length },
+          { id: 'recommendations', label: 'Рекомендации', count: priorityDishes.length },
         ].map(tab => (
           <button
             key={tab.id}
@@ -316,7 +354,7 @@ export function KitchenPage() {
                       </Td>
                       <Td className="text-text-muted font-mono text-sm">{new Date(entry.created_at).toLocaleString('ru-RU')}</Td>
                       <Td>
-                        <Button variant="ghost" size="sm" onClick={() => {}}>Снять</Button>
+                        <Button variant="ghost" size="sm" onClick={() => resolveStopListMutation.mutate([entry.id])} loading={resolveStopListMutation.isPending}>Снять</Button>
                       </Td>
                     </Tr>
                   ))}
@@ -335,7 +373,7 @@ export function KitchenPage() {
 
       {/* Recommendations Tab */}
       {activeTab === 'recommendations' && (
-        <div className="space-y-6">
+          <div className="space-y-6">
           {/* Priority Dishes */}
           <Card>
             <CardHeader>
@@ -343,9 +381,9 @@ export function KitchenPage() {
               <p className="text-text-muted text-sm">Блюда с ингредиентами, истекающими в ближайшие 3 дня</p>
             </CardHeader>
             <CardBody>
-              {recommendations?.priority_dishes?.length > 0 ? (
-                <div className="space-y-3">
-                  {recommendations.priority_dishes.map((dish, index) => (
+              {priorityDishes.length > 0 ? (
+                  <div className="space-y-3">
+                    {priorityDishes.map((dish, index) => (
                     <div key={dish.dish_id} className={clsx('p-4 border border-border-light flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4', index === 0 && 'border-primary border-2')}>
                       <div className="flex-1">
                         <div className="flex items-center gap-3 mb-2">
@@ -369,7 +407,7 @@ export function KitchenPage() {
                           <p className="font-display font-bold text-2xl text-primary">{formatCurrency(dish.sale_price)}</p>
                           <p className="text-xs text-text-muted">Цена порции</p>
                         </div>
-                        <Button variant="primary" size="sm" onClick={() => {}}>
+                        <Button variant="primary" size="sm" onClick={() => handlePrepare(dish)}>
                           <ChefHat className="w-3.5 h-3.5 mr-1" />
                           Приготовить
                         </Button>
@@ -384,17 +422,17 @@ export function KitchenPage() {
           </Card>
 
           {/* Expiring Today */}
-          {recommendations?.expiring_today?.length > 0 && (
+          {expiringToday.length > 0 && (
             <Card>
               <CardHeader>
                 <CardTitle className="text-error flex items-center gap-2">
                   <AlertTriangle className="w-5 h-5" />
-                  Истекают сегодня ({recommendations.expiring_today.length})
+                  Истекают сегодня ({expiringToday.length || 0})
                 </CardTitle>
               </CardHeader>
               <CardBody>
                 <div className="grid grid-2 gap-3">
-                  {recommendations.expiring_today.map((batch: any) => (
+                  {expiringToday.map((batch: any) => (
                     <div key={batch.batch_id} className="p-3 border-2 border-error/20 bg-error/5">
                       <p className="font-bold">{batch.product_name}</p>
                       <p className="text-sm text-text-muted font-mono">{batch.batch_number}</p>

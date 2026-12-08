@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, or_
+from sqlalchemy import select, func, or_, delete
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
@@ -164,7 +164,7 @@ async def update_dish(
     if dish_data.recipe is not None:
         # Delete existing recipe items
         await db.execute(
-            select(RecipeItem).where(RecipeItem.dish_id == dish_id).delete(synchronize_session=False)
+            delete(RecipeItem).where(RecipeItem.dish_id == dish_id)
         )
         # Add new recipe items
         for item_data in dish_data.recipe:

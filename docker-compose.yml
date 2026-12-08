@@ -23,7 +23,12 @@ services:
   redis:
     image: redis:7-alpine
     container_name: grocery-keeper-redis
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-}
+    command: >
+      sh -c "if [ -n \"${REDIS_PASSWORD:-}\" ]; then
+        redis-server --appendonly yes --requirepass ${REDIS_PASSWORD};
+      else
+        redis-server --appendonly yes;
+      fi"
     volumes:
       - redisdata:/data
     healthcheck:
@@ -42,15 +47,15 @@ services:
       dockerfile: Dockerfile
     container_name: grocery-keeper-backend
     environment:
-      - APP_ENV=production
-      - DEBUG=false
+      - APP_ENV=development
+      - DEBUG=true
       - SECRET_KEY=${SECRET_KEY}
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-grocery_user}:${POSTGRES_PASSWORD:-change_me_secure_password}@postgres:5432/${POSTGRES_DB:-grocery_keeper}
       - REDIS_URL=redis://:${REDIS_PASSWORD:-}@redis:6379/0
       - JWT_ALGORITHM=HS256
       - JWT_EXPIRE_MINUTES=30
       - JWT_REFRESH_EXPIRE_DAYS=7
-      - FIRST_ADMIN_EMAIL=${FIRST_ADMIN_EMAIL:-admin@grocery-keeper.local}
+      - FIRST_ADMIN_EMAIL=${FIRST_ADMIN_EMAIL:-admin@example.com}
       - FIRST_ADMIN_PASSWORD=${FIRST_ADMIN_PASSWORD:-ChangeMe123!}
       - FIRST_ADMIN_FULL_NAME=${FIRST_ADMIN_FULL_NAME:-System Administrator}
       - CORS_ORIGINS=["http://localhost:3000","http://localhost"]
@@ -60,7 +65,7 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      - "8001:8000"
     networks:
       - grocery-network
     restart: unless-stopped

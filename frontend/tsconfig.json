@@ -19,8 +19,9 @@
     "paths": {
       "@/*": ["src/*"]
     },
-    "types": ["vite/client", "vitest/globals"]
+    "types": ["vite/client", "vitest/globals", "@testing-library/jest-dom"]
   },
   "include": ["src"],
+  "exclude": ["frontend/e2e/**", "frontend/test-results/**", "frontend/playwright-report/**"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

@@ -12,11 +12,14 @@ from app.models.product import Product
 from app.schemas.stock import (
     StockMovementCreate,
     StockMovementRead,
+    StockMovementWithDetails,
     InventoryAdjustment,
     DishPreparationRequest,
     DishPreparationResponse,
     BatchWriteOff,
     StockLevelRead,
+    WasteWriteOff,
+    WasteWriteOffResponse,
 )
 from app.api.deps import get_current_user, require_roles
 from app.models.user import RoleEnum
@@ -24,6 +27,7 @@ from app.services.stock_service import (
     write_off_for_dish,
     adjust_inventory,
     get_stock_levels,
+    get_batches_fefo,
 )
 
 router = APIRouter(prefix="/stock", tags=["Stock"])
@@ -39,7 +43,7 @@ async def get_stock_levels_endpoint(
     return await get_stock_levels(db, category_id, low_stock_only)
 
 
-@router.get("/movements", response_model=list[StockMovementRead])
+@router.get("/movements", response_model=list[StockMovementWithDetails])
 async def list_movements(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
@@ -51,7 +55,10 @@ async def list_movements(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(get_current_user),
 ):
-    query = select(StockMovement).options(selectinload(StockMovement.batch).selectinload(Batch.product))
+    query = select(StockMovement).options(
+        selectinload(StockMovement.batch).selectinload(Batch.product),
+        selectinload(StockMovement.user),
+    )
 
     if batch_id:
         query = query.where(StockMovement.batch_id == batch_id)
@@ -75,32 +82,45 @@ async def create_movement(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(require_roles([RoleEnum.ADMIN, RoleEnum.MANAGER, RoleEnum.STOREKEEPER])),
 ):
-    batch = await db.execute(select(Batch).where(Batch.id == movement_data.batch_id))
-    batch = batch.scalar_one_or_none()
+    result = await db.execute(
+        select(Batch)
+        .options(selectinload(Batch.product))
+        .where(Batch.id == movement_data.batch_id)
+        .with_for_update()
+    )
+    batch = result.scalar_one_or_none()
     if not batch:
         raise NotFoundError("Batch", movement_data.batch_id)
 
     if batch.is_archived:
         raise ConflictError("Batch is archived")
 
-    if movement_data.movement_type in (MovementType.OUT, MovementType.WASTE):
-        if batch.quantity_remaining < movement_data.quantity:
+    quantity = float(movement_data.quantity)
+    quantity_before = float(batch.quantity_remaining)
+
+    if movement_data.movement_type in (MovementType.OUT, MovementType.WASTE, MovementType.RETURN):
+        if quantity_before < quantity:
             raise InsufficientStockError(
                 batch.product.name if batch.product else "Unknown",
-                movement_data.quantity,
-                batch.quantity_remaining,
+                quantity,
+                quantity_before,
             )
-        new_qty = batch.quantity_remaining - movement_data.quantity
-    elif movement_data.movement_type in (MovementType.IN, MovementType.RETURN):
-        new_qty = batch.quantity_remaining + movement_data.quantity
-    else:  # INVENTORY
-        new_qty = movement_data.quantity
+        new_qty = quantity_before - quantity
+        movement_quantity = quantity
+    elif movement_data.movement_type == MovementType.IN:
+        new_qty = quantity_before + quantity
+        movement_quantity = quantity
+    else:  # INVENTORY stores the signed delta in the audit trail
+        new_qty = quantity
+        movement_quantity = new_qty - quantity_before
+        if movement_quantity == 0:
+            raise ValueError("Inventory adjustment must change the quantity")
 
     movement = StockMovement(
         batch_id=batch.id,
         movement_type=movement_data.movement_type,
-        quantity=movement_data.quantity if movement_data.movement_type != MovementType.INVENTORY else (new_qty - batch.quantity_remaining),
-        quantity_before=batch.quantity_remaining,
+        quantity=movement_quantity,
+        quantity_before=quantity_before,
         quantity_after=new_qty,
         user_id=current_user.id,
         reference_id=movement_data.reference_id,
@@ -135,36 +155,22 @@ async def prepare_dish(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(require_roles([RoleEnum.ADMIN, RoleEnum.MANAGER, RoleEnum.COOK])),
 ):
-    written_off = await write_off_for_dish(db, request.dish_id, request.portions)
-
-    write_offs = []
-    total_cost = 0
-    for batch in written_off:
-        # Find the movement we just created
-        movement = await db.execute(
-            select(StockMovement)
-            .where(
-                StockMovement.batch_id == batch.id,
-                StockMovement.movement_type == MovementType.OUT,
-                StockMovement.reference_type == "dish_preparation",
-            )
-            .order_by(StockMovement.created_at.desc())
-            .limit(1)
-        )
-        movement = movement.scalar_one_or_none()
-        if movement:
-            write_offs.append(BatchWriteOff(batch_id=batch.id, quantity=abs(movement.quantity)))
-            total_cost += abs(movement.quantity) * float(batch.unit_cost)
-
-    from app.models.dish import Dish
-    dish = await db.execute(select(Dish).where(Dish.id == request.dish_id))
-    dish = dish.scalar_one()
+    write_offs = await write_off_for_dish(
+        db,
+        request.dish_id,
+        request.portions,
+        user_id=current_user.id,
+        notes=request.notes,
+    )
 
     return DishPreparationResponse(
         dish_id=request.dish_id,
         portions=request.portions,
-        written_off_batches=write_offs,
-        total_cost=total_cost,
+        written_off_batches=[
+            BatchWriteOff(batch_id=item.batch.id, quantity=item.quantity)
+            for item in write_offs
+        ],
+        total_cost=sum(item.cost for item in write_offs),
     )
 
 
@@ -175,31 +181,83 @@ async def get_product_availability(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(get_current_user),
 ):
-    """Get batches available for FEFO write-off"""
-    batches = await db.execute(
-        select(Batch)
-        .where(
-            Batch.product_id == product_id,
-            Batch.is_archived == False,
-            Batch.quantity_remaining > 0,
-        )
-        .order_by(Batch.expires_at.asc(), Batch.id.asc())
-    )
-    batches = batches.scalars().all()
-
-    available = sum(b.quantity_remaining for b in batches)
-    if available < needed:
-        product = await db.execute(select(Product).where(Product.id == product_id))
-        prod = product.scalar_one()
-        raise InsufficientStockError(prod.name, needed, available)
+    """Preview the exact FEFO allocation without changing stock."""
+    batches = await get_batches_fefo(db, product_id, needed)
 
     result = []
-    remaining = needed
+    remaining = float(needed)
     for batch in batches:
-        take = min(batch.quantity_remaining, remaining)
+        take = min(float(batch.quantity_remaining), remaining)
         result.append(BatchWriteOff(batch_id=batch.id, quantity=take))
         remaining -= take
         if remaining <= 0:
             break
 
     return result
+
+
+@router.post("/waste", response_model=list[WasteWriteOffResponse], status_code=status.HTTP_201_CREATED)
+async def write_off_waste(
+    waste_items: list[WasteWriteOff],
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(require_roles([RoleEnum.ADMIN, RoleEnum.MANAGER, RoleEnum.STOREKEEPER])),
+):
+    """
+    Write off waste/spoilage for multiple batches.
+    Creates WASTE movements for each batch.
+    """
+    results = []
+    
+    for item in waste_items:
+        result = await db.execute(
+            select(Batch)
+            .options(selectinload(Batch.product))
+            .where(Batch.id == item.batch_id)
+            .with_for_update()
+        )
+        batch = result.scalar_one_or_none()
+        if not batch:
+            raise NotFoundError("Batch", item.batch_id)
+        
+        if batch.is_archived:
+            raise ConflictError(f"Batch {batch.batch_number} is archived")
+        
+        quantity_before = float(batch.quantity_remaining)
+        quantity = float(item.quantity)
+        if quantity_before < quantity:
+            raise InsufficientStockError(
+                batch.product.name if batch.product else "Unknown",
+                quantity,
+                quantity_before,
+            )
+        
+        new_qty = quantity_before - quantity
+        
+        movement = StockMovement(
+            batch_id=batch.id,
+            movement_type=MovementType.WASTE,
+            quantity=item.quantity,
+            quantity_before=float(batch.quantity_remaining),
+            quantity_after=new_qty,
+            user_id=current_user.id,
+            reference_type="waste_write_off",
+            notes=item.reason,
+        )
+        
+        batch.quantity_remaining = new_qty
+        db.add(movement)
+        await db.flush()  # Flush to get the movement ID
+        results.append(WasteWriteOffResponse(
+            batch_id=batch.id,
+            quantity=item.quantity,
+            movement_id=movement.id,
+            reason=item.reason,
+        ))
+    
+    await db.commit()
+    
+    # Trigger stop list recomputation
+    from app.services.stop_list_service import recompute_stop_list
+    await recompute_stop_list(db)
+    
+    return results

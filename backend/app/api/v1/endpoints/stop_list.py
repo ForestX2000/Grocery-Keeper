@@ -54,14 +54,16 @@ async def resolve_entries(
     current_user = Depends(require_roles([RoleEnum.ADMIN, RoleEnum.MANAGER, RoleEnum.COOK])),
 ):
     from datetime import datetime, UTC
+    resolved_count = 0
     for entry_id in resolve_data.entry_ids:
         result = await db.execute(select(StopListEntry).where(StopListEntry.id == entry_id))
         entry = result.scalar_one_or_none()
         if entry and entry.resolved_at is None:
             entry.resolved_at = datetime.now(UTC)
-            entry.resolved_by = resolve_data.resolved_by
+            entry.resolved_by = current_user.id
+            resolved_count += 1
     await db.commit()
-    return {"message": f"Resolved {len(resolve_data.entry_ids)} entries"}
+    return {"message": f"Resolved {resolved_count} entries"}
 
 
 @router.post("/manual", response_model=StopListEntryRead, status_code=status.HTTP_201_CREATED)

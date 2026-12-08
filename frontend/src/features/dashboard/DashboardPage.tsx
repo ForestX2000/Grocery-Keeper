@@ -1,25 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { api } from '../../api/client'
-import { Card, StatValue, StatLabel, StatTrend } from '../../components/ui/Card'
+import { Card, CardHeader, CardTitle, CardBody, StatValue, StatLabel, StatTrend } from '../../components/ui/Card'
 import { Badge } from '../../components/ui/Badge'
 import { Table, Thead, Tbody, Tr, Th, Td } from '../../components/ui/Table'
 import { Button } from '../../components/ui/Button'
 import { formatCurrency, formatNumber, formatWeight } from '../../utils/format'
 import { formatExpiryBadge } from '../../utils/date'
-import { Package, AlertTriangle, Utensils, TrendingUp, ChevronRight } from 'lucide-react'
+import { Package, AlertTriangle, Utensils, TrendingUp, ChevronRight, Search } from 'lucide-react'
 import { clsx } from 'clsx'
-
-interface StatsResponse {
-  total_products: number
-  total_batches: number
-  low_stock_count: number
-  expiring_soon_count: number
-  expiring_today_count: number
-  stop_list_count: number
-  total_stock_value: number
-  dishes_available: number
-  dishes_unavailable: number
-}
 
 interface RecentMovement {
   id: number
@@ -35,6 +24,7 @@ interface RecentMovement {
 }
 
 export function DashboardPage() {
+  const [dashboardSearch, setDashboardSearch] = useState('')
   const { data: stats } = useQuery({
     queryKey: ['dashboard-stats'],
     queryFn: async () => {
@@ -108,14 +98,29 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex-1">
           <h1 className="page-title">Дашборд</h1>
           <p className="page-subtitle">Обзор состояния склада и кухни</p>
         </div>
-        <Button variant="accent" leftIcon={<ChevronRight className="w-4 h-4" />}>
-          Обновить
-        </Button>
+        <div className="flex items-center gap-3">
+          <div className="flex items-center w-full border-b-2 border-border focus-within:border-primary transition-colors hidden sm:block w-64">
+            <input
+              type="search"
+              placeholder="Поиск на дашборде..."
+              value={dashboardSearch}
+              onChange={(e) => setDashboardSearch(e.target.value)}
+              className="input flex-1 pr-4 py-2 text-sm w-full"
+              aria-label="Поиск на дашборде"
+            />
+            <button type="submit" className="text-text-muted hover:text-primary p-2">
+              <Search strokeWidth={2} />
+            </button>
+          </div>
+          <Button variant="accent" leftIcon={<ChevronRight className="w-4 h-4" />}>
+            Обновить
+          </Button>
+        </div>
       </div>
 
       {/* Stats Grid */}

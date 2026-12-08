@@ -8,7 +8,7 @@ from app.core.exceptions import NotFoundError, ConflictError
 from app.models.product import Product, Category
 from app.schemas.product import (
     CategoryCreate, CategoryUpdate, CategoryRead,
-    ProductCreate, ProductUpdate, ProductRead, ProductWithBatches,
+    ProductCreate, ProductUpdate, ProductRead, ProductWithBatches, ProductListItem,
 )
 from app.api.deps import get_current_user, require_roles
 from app.models.user import RoleEnum
@@ -115,7 +115,7 @@ async def create_product(
     return product
 
 
-@router.get("", response_model=list[ProductRead])
+@router.get("", response_model=list[ProductListItem])
 async def list_products(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
@@ -126,7 +126,23 @@ async def list_products(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(get_current_user),
 ):
-    query = select(Product)
+    from app.models.batch import Batch
+
+    stock_subquery = (
+        select(
+            Batch.product_id.label("product_id"),
+            func.sum(Batch.quantity_remaining).label("total_stock"),
+            func.count(Batch.id).label("batches_count"),
+        )
+        .where(Batch.is_archived.is_(False), Batch.quantity_remaining > 0)
+        .group_by(Batch.product_id)
+        .subquery()
+    )
+    query = (
+        select(Product, stock_subquery.c.total_stock, stock_subquery.c.batches_count)
+        .options(selectinload(Product.category))
+        .outerjoin(stock_subquery, stock_subquery.c.product_id == Product.id)
+    )
     if category_id:
         query = query.where(Product.category_id == category_id)
     if is_active is not None:
@@ -139,19 +155,24 @@ async def list_products(
             )
         )
     if low_stock:
-        # Subquery for total stock
-        from app.models.batch import Batch
-        subq = select(
-            Batch.product_id,
-            func.sum(Batch.quantity_remaining).label("total_qty")
-        ).where(Batch.is_archived == False).group_by(Batch.product_id).subquery()
-        query = query.outerjoin(subq, Product.id == subq.c.product_id).where(
-            (subq.c.total_qty.is_(None)) | (subq.c.total_qty <= Product.min_stock_level)
+        query = query.where(
+            (stock_subquery.c.total_stock.is_(None))
+            | (stock_subquery.c.total_stock <= Product.min_stock_level)
         )
 
-    query = query.order_by(Product.name).offset(skip).limit(limit)
-    result = await db.execute(query)
-    return result.scalars().all()
+    result = await db.execute(query.order_by(Product.name).offset(skip).limit(limit))
+    items = []
+    for product, total_stock, batches_count in result.all():
+        total = float(total_stock or 0)
+        items.append(
+            ProductListItem(
+                **product.__dict__,
+                total_stock=total,
+                batches_count=batches_count or 0,
+                is_low_stock=total <= float(product.min_stock_level),
+            )
+        )
+    return items
 
 
 @router.get("/{product_id}", response_model=ProductWithBatches)
@@ -160,22 +181,25 @@ async def get_product(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(get_current_user),
 ):
-    result = await db.execute(
-        select(Product)
-        .options(selectinload(Product.batches))
-        .where(Product.id == product_id)
-    )
+    result = await db.execute(select(Product).where(Product.id == product_id))
     product = result.scalar_one_or_none()
     if not product:
         raise NotFoundError("Product", product_id)
 
-    # Calculate total stock
     from app.models.batch import Batch
-    total_stock = sum(b.quantity_remaining for b in product.batches if not b.is_archived)
+    batches_result = await db.execute(
+        select(Batch)
+        .where(Batch.product_id == product_id)
+        .order_by(Batch.expires_at, Batch.id)
+    )
+    batches = list(batches_result.scalars().all())
+    total_stock = sum(
+        float(batch.quantity_remaining) for batch in batches if not batch.is_archived
+    )
 
     return ProductWithBatches(
         **product.__dict__,
-        batches=product.batches,
+        batches=batches,
         total_stock=total_stock,
     )
 

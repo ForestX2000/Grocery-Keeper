@@ -6,6 +6,8 @@ import { Toaster } from 'react-hot-toast'
 import { BrowserRouter } from 'react-router-dom'
 
 import App from './App'
+import { useAuthStore } from './store/authStore'
+import { ErrorBoundary } from './components/ui/ErrorBoundary'
 import './styles/globals.css'
 
 const queryClient = new QueryClient({
@@ -19,11 +21,20 @@ const queryClient = new QueryClient({
   },
 })
 
+// Never expose cached data from a previous authenticated session.
+useAuthStore.subscribe((state, previousState) => {
+  if (previousState.accessToken && !state.accessToken) {
+    queryClient.clear()
+  }
+})
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <App />
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
         <Toaster
           position="top-right"
           toastOptions={{

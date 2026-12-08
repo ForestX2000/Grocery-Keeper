@@ -1,5 +1,6 @@
 from sqlalchemy import String, Text, Integer, Boolean, ForeignKey, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from datetime import datetime, UTC
 
 from app.models.base import Base
 
@@ -32,8 +33,12 @@ class Product(Base):
     unit: Mapped[str] = mapped_column(String(20), nullable=False, default="kg")
     min_stock_level: Mapped[float] = mapped_column(default=0, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    created_at: Mapped[int] = mapped_column(Integer, nullable=False)  # unix timestamp
-    updated_at: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=lambda: int(datetime.now(UTC).timestamp())
+    )
+    updated_at: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=lambda: int(datetime.now(UTC).timestamp()), onupdate=lambda: int(datetime.now(UTC).timestamp())
+    )
 
     category: Mapped["Category | None"] = relationship(back_populates="products")
     batches: Mapped[list["Batch"]] = relationship(back_populates="product", lazy="dynamic")

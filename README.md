@@ -1,378 +1,260 @@
-# 🥬 Grocery Keeper
+# Grocery Keeper
 
-> **Brutalist Restaurant Inventory Management System**
+> Restaurant Inventory Management System with FEFO (First Expired, First Out) write-offs, stop-list automation, and smart recommendations.
 
-A modern, full-stack web application for restaurant inventory management built with **FastAPI**, **React 19**, **PostgreSQL**, and **Redis**. Features real-time stock tracking, FEFO (First Expired, First Out) write-offs, automated stop-lists, and priority selling recommendations.
+## 🚀 Quick Start
 
-## 🎯 Features
+### Development
 
-### 📦 Warehouse Management
-- **Product catalog** with categories, SKUs, units, and minimum stock levels
-- **Batch tracking** with production/expiry dates, supplier info, and costs
-- **FEFO write-offs** — automatically uses oldest expiring batches first
-- **Inventory adjustments** with full audit trail
-- **Real-time stock levels** with low-stock alerts
+```bash
+# Start all services
+docker compose up -d
 
-### 🍳 Kitchen Operations
-- **Recipe management** with ingredient norms per portion
-- **One-click dish preparation** — automatic FEFO ingredient write-off
-- **Availability calculation** — real-time portions available per dish
-- **Preparation history** and cost tracking
+# View logs
+docker compose logs -f
 
-### 🚫 Automated Stop-List
-- **Real-time stop-list** — dishes auto-added when ingredients run out
-- **WebSocket updates** — instant UI synchronization across clients
-- **Manual override** — managers can add/remove items manually
-- **Missing ingredient tracking** — knows exactly what's missing
+# Stop services
+docker compose down
+```
 
-### 📊 Smart Recommendations
-- **Priority selling** — dishes with expiring ingredients ranked by urgency
-- **Expiry alerts** — batches expiring today/soon with cost impact
-- **FEFO-based scoring** — combines expiry urgency + dish popularity
-- **Cost optimization** — minimize waste by selling soon-to-expire first
+### Access Points
 
-### 👥 Role-Based Access Control
-| Role | Permissions |
-|------|-------------|
-| **Admin** | Full system access, user management, settings |
-| **Manager** | Products, batches, dishes, recipes, reports, stop-list |
-| **Storekeeper** | Receiving, inventory, stock movements, batches |
-| **Cook** | Dish preparation, stop-list view, recommendations |
+| Service | URL |
+|---------|-----|
+| Frontend | http://localhost:3000 |
+| API Docs (Swagger) | http://localhost:8001/docs |
+| Health Check | http://localhost:8001/health |
+| Prometheus | http://localhost:9090 |
+| Grafana | http://localhost:3001 |
 
-### 🎨 Brutalist Design System
-- **Raw typography** — Space Grotesk + IBM Plex Mono
-- **High contrast** — Black/white/primary red/blue accents
-- **Hard shadows** — Offset box-shadows for depth
-- **Sharp corners** — Zero border-radius
-- **Instant feedback** — No transitions on interactions
-- **Responsive** — Mobile-first, works on all devices
+### Default Credentials
+
+| Role | Email | Password |
+|------|-------|----------|
+| Admin | admin@example.com | ChangeMe123! |
 
 ## 🏗 Architecture
 
 ```
-grocery-keeper/
-├── backend/                 # FastAPI Application
-│   ├── app/
-│   │   ├── api/v1/         # REST + WebSocket endpoints
-│   │   ├── core/           # Config, DB, Security, Exceptions
-│   │   ├── models/         # SQLAlchemy 2.0 models
-│   │   ├── schemas/        # Pydantic v2 validation
-│   │   ├── services/       # Business logic (stock, stop-list, recommendations)
-│   │   ├── tasks/          # Background jobs (APScheduler)
-│   │   └── events/         # Domain event dispatcher
-│   ├── alembic/            # Database migrations
-│   ├── Dockerfile
-│   └── pyproject.toml      # Poetry/uv dependencies
-│
-├── frontend/                # React 19 + Vite + TailwindCSS 4
-│   ├── src/
-│   │   ├── components/     # UI primitives + layout
-│   │   ├── features/       # Feature-sliced pages
-│   │   ├── hooks/          # Custom React hooks
-│   │   ├── store/          # Zustand state management
-│   │   ├── api/            # Axios client + endpoints
-│   │   ├── types/          # TypeScript interfaces
-│   │   └── utils/          # Helpers (date, format, permissions)
-│   ├── Dockerfile
-│   └── nginx.conf
-│
-├── monitoring/              # Prometheus + Grafana configs
-├── docker-compose.yml       # Full stack orchestration
-└── .env.example             # Environment template
+┌─────────────┐     ┌─────────────┐     ┌─────────────┐
+│   Frontend  │────▶│   Backend   │────▶│  Database   │
+│  (React 19) │     │  (FastAPI)  │     │ (PostgreSQL)│
+└─────────────┘     └─────────────┘     └─────────────┘
+       │                   │                   │
+       │                   ▼                   │
+       │            ┌─────────────┐           │
+       └───────────▶│    Redis    │───────────┘
+                    │  (Cache/WS) │
+                    └─────────────┘
 ```
 
-## 🚀 Quick Start
+### Tech Stack
 
-### Prerequisites
-- **Docker** + **Docker Compose** (v2+)
-- **Git**
-- **Ports**: 3000 (frontend), 8000 (API), 5432 (PostgreSQL), 6379 (Redis)
+| Layer | Technology |
+|-------|------------|
+| Frontend | React 19 + TypeScript + Vite + TailwindCSS 4 |
+| Backend | FastAPI + SQLAlchemy 2.0 + PostgreSQL + Redis |
+| Auth | JWT + RBAC (admin/manager/storekeeper/cook) |
+| Realtime | WebSocket + Redis Pub/Sub |
+| Metrics | Prometheus + Grafana |
+| Deployment | Docker Compose + GitHub Actions |
 
-### 1. Clone & Configure
-```bash
-git clone <repository-url>
-cd grocery-keeper
+## 📦 Features
 
-cp .env.example .env
-# Edit .env with your secure values (especially SECRET_KEY, passwords)
-```
+### Warehouse Management
+- Product catalog with categories, SKUs, units
+- Batch tracking with FEFO (First Expired, First Out)
+- Inventory adjustments with audit trail
+- Low stock alerts
 
-### 2. Launch
-```bash
-# Development (with hot reload)
-docker compose up --build
+### Kitchen Operations
+- Recipe management with ingredient norms
+- One-click dish preparation (auto FEFO write-off)
+- Real-time stock availability
 
-# Production
-docker compose -f docker-compose.yml up -d --build
+### Smart Features
+- **Auto Stop-List**: Dishes auto-hidden when ingredients unavailable
+- **Waste Tracking**: Spoilage/spoilage write-offs with reasons
+- **Smart Recommendations**: Priority dishes based on expiring ingredients + popularity
+- **Expiry Alerts**: Visual warnings for expiring batches
 
-# With monitoring
-docker compose --profile monitoring up -d
-```
+### Reports & Analytics
+- Stock levels with low-stock alerts
+- Waste/spoilage reports with cost tracking
+- Sales reports by dish (revenue, cost, profit, margin)
+- Stock turnover analysis
 
-### 3. Access
-| Service | URL | Credentials |
-|---------|-----|-------------|
-| **Frontend** | http://localhost:3000 | admin@grocery-keeper.local / ChangeMe123! |
-| **API Docs** | http://localhost:8000/docs | — |
-| **Health Check** | http://localhost:8000/health | — |
-| **Prometheus** | http://localhost:9090 | (with monitoring profile) |
-| **Grafana** | http://localhost:3001 | admin / admin |
+### Role-Based Access
+| Role | Permissions |
+|------|-------------|
+| Admin | Full access, user management |
+| Manager | Products, batches, dishes, recipes, reports, stop-list |
+| Storekeeper | Products, batches, inventory, stock levels |
+| Cook | Dish preparation, stop-list view, recommendations |
 
 ## 🛠 Development
 
 ### Backend (FastAPI)
+
 ```bash
 cd backend
-
-# Install dependencies (using uv - faster than pip)
 pip install uv
 uv sync --frozen
-
-# Run migrations
-alembic upgrade head
-
-# Start dev server
 uv run uvicorn app.main:app --reload --port 8000
-
-# Run tests
-uv run pytest -v --cov=app
-
-# Lint & type check
-uv run ruff check .
-uv run mypy app
 ```
 
 ### Frontend (React + Vite)
+
 ```bash
 cd frontend
-
-# Install dependencies
-npm ci
-
-# Start dev server (proxies API to localhost:8000)
+npm install
 npm run dev
+```
 
-# Type check
+### Tests
+
+```bash
+# Backend
+cd backend
+uv run pytest -v --cov=app --cov-fail-under=80
+
+# Frontend
+cd frontend
+npm run test
+npm run typecheck
+```
+
+## 🐳 Production Deployment
+
+### Prerequisites
+- Docker & Docker Compose
+- Domain with DNS configured
+- SSL certificates (Let's Encrypt)
+
+### Deploy
+
+```bash
+# Configure environment
+cp .env.example .env
+# Edit .env with your values
+
+# Deploy
+docker compose -f docker-compose.prod.yml up -d
+
+# View logs
+docker compose -f docker-compose.prod.yml logs -f
+```
+
+### Environment Variables
+
+```bash
+# Required
+SECRET_KEY=your-super-secret-key-64-chars-min
+POSTGRES_PASSWORD=secure-password
+REDIS_PASSWORD=secure-password
+FIRST_ADMIN_EMAIL=admin@yourdomain.com
+FIRST_ADMIN_PASSWORD=SecurePassword123!
+SECRET_KEY=your-super-secret-key-64-chars-min
+DOMAIN=yourdomain.com
+GRAFANA_PASSWORD=admin
+
+# Optional
+SENTRY_DSN=
+SENTRY_ENVIRONMENT=production
+```
+
+### SSL/TLS (Let's Encrypt)
+
+The nginx configuration automatically handles Let's Encrypt certificates:
+
+```bash
+# Initial certificate
+docker compose -f docker-compose.prod.yml run --rm certbot certonly \
+  --webroot -w /var/www/certbot \
+  -d yourdomain.com -d www.yourdomain.com
+
+# Auto-renewal handled by certbot container
+```
+
+## 📊 Monitoring
+
+### Prometheus Metrics
+- **Application**: http://localhost:8001/metrics
+- **Prometheus**: http://localhost:9090
+- **Grafana**: http://localhost:3001 (admin/admin)
+
+### Key Metrics
+- HTTP request rate, latency, errors
+- Stock levels, stop-list count, expiring batches
+- Database query latency
+- Waste cost, sales revenue
+
+### Grafana Dashboards
+- Business KPIs (revenue, waste, stock)
+- System health (CPU, memory, disk, network)
+- Database performance
+- API latency & error rates
+
+## 🧪 Testing
+
+```bash
+# Backend tests
+cd backend
+uv run pytest -v --cov=app --cov-fail-under=80
+
+# Frontend tests
+cd frontend
+npm run test
 npm run typecheck
 
-# Lint
-npm run lint
-
-# Test
-npm run test
-
-# Build for production
-npm run build
+# E2E tests
+cd frontend
+npm run test:e2e
 ```
 
 ## 📚 API Documentation
 
-### Authentication
-```
-POST   /api/v1/auth/login          # Login (email + password)
-POST   /api/v1/auth/refresh        # Refresh access token
-GET    /api/v1/auth/me             # Current user profile
-POST   /api/v1/auth/register       # Register (admin only)
-WS     /api/v1/ws/notifications    # Real-time updates
-```
+Interactive API docs available at:
+- **Swagger UI**: http://localhost:8001/docs
+- **ReDoc**: http://localhost:8001/redoc
 
-### Core Resources
-```
-# Products & Categories
-GET    /api/v1/products            # List products (filters, search)
-POST   /api/v1/products            # Create product
-GET    /api/v1/products/{id}       # Get with batches
-PATCH  /api/v1/products/{id}       # Update
-DELETE /api/v1/products/{id}       # Delete
+### Key Endpoints
 
-GET    /api/v1/products/categories # List categories
-POST   /api/v1/products/categories # Create category
-
-# Batches
-GET    /api/v1/batches             # List batches (FEFO order)
-POST   /api/v1/batches             # Receive new batch
-GET    /api/v1/batches/fefo/{pid}  # Get FEFO batches for product
-PATCH  /api/v1/batches/{id}        # Update batch
-POST   /api/v1/batches/{id}/archive # Archive empty batch
-
-# Dishes & Recipes
-GET    /api/v1/dishes              # List dishes
-POST   /api/v1/dishes              # Create dish with recipe
-GET    /api/v1/dishes/{id}         # Get with recipe + availability
-PATCH  /api/v1/dishes/{id}         # Update dish/recipe
-POST   /api/v1/dishes/{id}/recipe  # Add recipe item
-
-# Stock Movements
-GET    /api/v1/stock/levels        # Current stock levels
-GET    /api/v1/stock/movements     # Movement history
-POST   /api/v1/stock/movements     # Manual movement
-POST   /api/v1/stock/inventory     # Inventory adjustment
-POST   /api/v1/stock/prepare       # Prepare dish (FEFO write-off)
-
-# Stop List
-GET    /api/v1/stop-list           # Active stop-list entries
-POST   /api/v1/stop-list/recompute # Trigger recomputation
-POST   /api/v1/stop-list/resolve   # Resolve entries
-POST   /api/v1/stop-list/manual    # Manual entry
-
-# Recommendations
-GET    /api/v1/recommendations     # Full recommendation response
-GET    /api/v1/recommendations/priority-dishes  # Priority selling list
-GET    /api/v1/recommendations/expiring         # Expiring batches
-```
-
-### WebSocket Events
-```javascript
-// Connect
-const ws = new WebSocket('ws://localhost:8000/api/v1/ws/notifications?token=...');
-
-// Subscribe to rooms
-ws.send(JSON.stringify({ type: 'subscribe', room: 'global:stop_list' }));
-
-// Receive events
-ws.onmessage = (event) => {
-  const msg = JSON.parse(event.data);
-  // Types: STOP_LIST_UPDATED, RECOMMENDATIONS_UPDATED, STOCK_ALERT
-};
-```
-
-## 🗄 Database Schema
-
-Key tables:
-- **users** — authentication + RBAC
-- **categories** — product categories
-- **products** — SKU, name, unit, min_stock_level
-- **batches** — quantity, produced_at, expires_at, unit_cost (FEFO ordering)
-- **dishes** — code, name, price, category, popularity_score
-- **recipe_items** — dish_id, product_id, quantity_per_portion
-- **stock_movements** — batch_id, type (in/out/waste/inventory), quantities, user
-- **stop_list** — dish_id, reason, auto_generated, resolved_at
-
-Indexes optimized for:
-- FEFO queries: `(product_id, expires_at, id)`
-- Stock levels: `(product_id, is_archived)`
-- Stop-list: `(resolved_at)` for active entries
-- Movements: `(batch_id, created_at)`, `(movement_type, created_at)`
+| Module | Endpoints |
+|--------|-----------|
+| Auth | `/api/v1/auth/login`, `/auth/refresh`, `/auth/me` |
+| Products | `/api/v1/products`, `/products/categories` |
+| Batches | `/api/v1/batches`, `/batches/fefo/{product_id}` |
+| Dishes | `/api/v1/dishes`, `/dishes/{id}/recipe` |
+| Stock | `/stock/levels`, `/stock/prepare`, `/stock/waste` |
+| Stop List | `/stop-list`, `/stop-list/recompute`, `/stop-list/resolve` |
+| Recommendations | `/recommendations`, `/recommendations/priority-dishes` |
+| Reports | `/reports/stock`, `/reports/waste`, `/reports/sales`, `/reports/waste-summary` |
 
 ## 🔧 Configuration
 
-### Environment Variables (Backend)
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `SECRET_KEY` | JWT signing key (64+ chars) | **Required** |
-| `DATABASE_URL` | PostgreSQL async connection string | Auto from POSTGRES_* |
-| `REDIS_URL` | Redis connection string | Auto from REDIS_* |
-| `JWT_EXPIRE_MINUTES` | Access token lifetime | 30 |
-| `JWT_REFRESH_EXPIRE_DAYS` | Refresh token lifetime | 7 |
-| `CORS_ORIGINS` | Allowed origins JSON array | `["http://localhost:3000"]` |
-| `FIRST_ADMIN_*` | Initial admin credentials | See .env.example |
-
-### Frontend Build Variables
-| Variable | Description |
-|----------|-------------|
-| `VITE_API_URL` | Backend API base URL |
-| `VITE_WS_URL` | WebSocket server URL |
-
-## 📦 Deployment
-
-### Production Checklist
-- [ ] Generate strong `SECRET_KEY` (`openssl rand -base64 64`)
-- [ ] Set secure `POSTGRES_PASSWORD` and `REDIS_PASSWORD`
-- [ ] Change `FIRST_ADMIN_PASSWORD`
-- [ ] Configure `CORS_ORIGINS` for your domain
-- [ ] Set up SSL/TLS (nginx + Let's Encrypt)
-- [ ] Configure backup strategy for PostgreSQL
-- [ ] Set up log aggregation (ELK/Loki)
-- [ ] Enable Prometheus + Grafana monitoring
-
-### Docker Production Build
+### Backend Settings (.env)
 ```bash
-# Build images
-docker compose -f docker-compose.yml build
-
-# Deploy
-docker compose -f docker-compose.yml up -d
-
-# View logs
-docker compose logs -f backend
+APP_NAME="Grocery Keeper"
+APP_ENV=production
+DEBUG=false
+SECRET_KEY=your-secret-key
+DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/db
+REDIS_URL=redis://:pass@host:6379/0
+JWT_EXPIRE_MINUTES=30
+JWT_REFRESH_EXPIRE_DAYS=7
 ```
 
-### Database Migrations
+### Frontend Build
 ```bash
-# Create new migration
-alembic revision --autogenerate -m "description"
-
-# Apply migrations
-alembic upgrade head
-
-# Rollback
-alembic downgrade -1
+npm run build
+# Output: dist/
 ```
 
-## 🧪 Testing
+## 📝 License
 
-### Backend
-```bash
-cd backend
-uv run pytest                    # All tests
-uv run pytest -k "stock"         # Filter by keyword
-uv run pytest --cov=app --cov-report=html  # Coverage report
-```
-
-### Frontend
-```bash
-cd frontend
-npm run test                     # Unit tests (Vitest)
-npm run test:ui                  # Test UI
-npx playwright test              # E2E tests
-```
-
-## 📈 Monitoring
-
-### Prometheus Metrics (Backend)
-- `http_requests_total` — Request count by endpoint/status
-- `http_request_duration_seconds` — Latency histogram
-- `db_query_duration_seconds` — Database query latency
-- `stock_level_gauge` — Current stock per product
-- `stop_list_active_gauge` — Active stop-list count
-- `expiring_batches_gauge` — Batches expiring soon
-
-### Grafana Dashboards
-Pre-configured dashboards for:
-- **System Overview** — Request rate, latency, errors
-- **Business KPIs** — Stock value, waste cost, stop-list trends
-- **Database** — Connections, query performance, table sizes
-- **Redis** — Memory, hit rate, connected clients
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create feature branch: `git checkout -b feature/amazing-feature`
-3. Commit changes: `git commit -m 'Add amazing feature'`
-4. Push to branch: `git push origin feature/amazing-feature`
-5. Open Pull Request
-
-### Code Style
-- **Backend**: Ruff (lint) + MyPy (types) — `ruff check . && mypy app`
-- **Frontend**: ESLint + TypeScript — `npm run lint && npm run typecheck`
-- **Commits**: Conventional Commits (`feat:`, `fix:`, `chore:`, etc.)
-
-## 📄 License
-
-MIT License — see [LICENSE](LICENSE) for details.
-
-## 🙏 Acknowledgments
-
-- **FastAPI** — Modern, fast web framework
-- **React 19** — UI library with concurrent features
-- **TailwindCSS 4** — Utility-first CSS with CSS-first config
-- **Zustand** — Minimal state management
-- **SQLAlchemy 2.0** — Async ORM with modern patterns
-- **PostgreSQL** — Reliable, feature-rich database
-- **Redis** — High-performance cache + pub/sub
+MIT License - see LICENSE file for details.
 
 ---
 
-**Built with brutalist precision** ⚡
-
-*Grocery Keeper — Because fresh ingredients make better food.*
+Built with ❤️ for restaurant inventory management.

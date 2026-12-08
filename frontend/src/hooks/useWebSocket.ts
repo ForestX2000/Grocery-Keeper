@@ -11,7 +11,7 @@ type MessageHandler = (message: WebSocketMessage) => void
 export function useWebSocket(rooms: string[] = [], onMessage?: MessageHandler) {
   const { accessToken } = useAuthStore()
   const wsRef = useRef<WebSocket | null>(null)
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [isConnected, setIsConnected] = useState(false)
   const messageHandlerRef = useRef(onMessage)
 

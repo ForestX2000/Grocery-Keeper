@@ -2,10 +2,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import ORJSONResponse
+from sqlalchemy.exc import IntegrityError
 import structlog
 
 from app.core.config import settings
-from app.core.database import init_db, close_db
+from app.core.database import init_db, close_db, async_session_maker
 from app.core.exceptions import (
     AppException,
     app_exception_handler,
@@ -16,6 +17,8 @@ from app.core.exceptions import (
 from app.api.v1.router import api_router
 from app.tasks.expiration_checker import check_expiring_batches
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from app.core.metrics import MetricsMiddleware, metrics_endpoint
+from app.core.health import get_health_details
 
 
 # Configure structlog
@@ -94,6 +97,9 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Metrics middleware
+app.add_middleware(MetricsMiddleware)
+
 # CORS
 app.add_middleware(
     CORSMiddleware,
@@ -106,15 +112,25 @@ app.add_middleware(
 # Exception handlers
 app.add_exception_handler(AppException, app_exception_handler)
 app.add_exception_handler(ValueError, validation_exception_handler)
+app.add_exception_handler(IntegrityError, integrity_exception_handler)
 app.add_exception_handler(Exception, generic_exception_handler)
 
 # Include routers
 app.include_router(api_router, prefix=settings.API_PREFIX)
 
+# Metrics endpoint
+app.add_route("/metrics", metrics_endpoint, methods=["GET"])
+
 
 @app.get("/health")
 async def health_check():
     return {"status": "ok", "service": settings.APP_NAME}
+
+
+@app.get("/health/details")
+async def health_check_details():
+    """Detailed health check with dependency status and measured latency."""
+    return await get_health_details()
 
 
 @app.get("/")

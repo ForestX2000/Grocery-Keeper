@@ -32,6 +32,13 @@ export const ROLE_LABELS: Record<RoleEnum, string> = {
   cook: 'Повар',
 }
 
+export const ROLE_SHORT_LABELS: Record<RoleEnum, string> = {
+  admin: 'ADMIN',
+  manager: 'MANAGER',
+  storekeeper: 'STOREKEEPER',
+  cook: 'COOK',
+}
+
 export const ROLE_HIERARCHY: RoleEnum[] = ['cook', 'storekeeper', 'manager', 'admin']
 
 export function hasPermission(userRole: RoleEnum, permission: string): boolean {
@@ -57,4 +64,9 @@ export function getRoleLevel(role: RoleEnum): number {
 
 export function isRoleHigherOrEqual(userRole: RoleEnum, targetRole: RoleEnum): boolean {
   return getRoleLevel(userRole) >= getRoleLevel(targetRole)
+}
+
+export function hasRole(userRole: RoleEnum, roles: RoleEnum | RoleEnum[]): boolean {
+  const roleArray = Array.isArray(roles) ? roles : [roles]
+  return roleArray.includes(userRole)
 }

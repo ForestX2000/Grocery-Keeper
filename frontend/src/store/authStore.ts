@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { api } from '../api/client'
 import type { User, LoginRequest, Token } from '../types'
+import { getApiErrorMessage } from '../utils/errors'
 
 interface AuthState {
   user: User | null
@@ -33,21 +34,19 @@ export const useAuthStore = create<AuthState>()(
       login: async (credentials) => {
         set({ isLoading: true, error: null })
         try {
-          const response = await api.post<Token>('/auth/login', credentials)
-          const { access_token, refresh_token, expires_in } = response.data
+          const response = await api.post<Token>('/auth/login', credentials, {
+            skipAuthRefresh: true,
+          })
+          const { access_token, refresh_token } = response.data
 
           set({
             accessToken: access_token,
             refreshToken: refresh_token,
-            isAuthenticated: true,
-            isLoading: false,
           })
-
-          // Fetch user profile
           await get().initializeAuth()
-        } catch (error: any) {
-          const message = error.response?.data?.detail || 'Ошибка входа'
-          set({ error: message, isLoading: false, isAuthenticated: false })
+        } catch (error) {
+          get().logout()
+          set({ error: getApiErrorMessage(error, 'Ошибка входа') })
           throw error
         }
       },
@@ -55,11 +54,10 @@ export const useAuthStore = create<AuthState>()(
       register: async (userData) => {
         set({ isLoading: true, error: null })
         try {
-          await api.post('/auth/register', userData)
+          await api.post('/auth/register', userData, { skipAuthRefresh: true })
           set({ isLoading: false })
-        } catch (error: any) {
-          const message = error.response?.data?.detail || 'Ошибка регистрации'
-          set({ error: message, isLoading: false })
+        } catch (error) {
+          set({ error: getApiErrorMessage(error, 'Ошибка регистрации'), isLoading: false })
           throw error
         }
       },
@@ -70,6 +68,7 @@ export const useAuthStore = create<AuthState>()(
           accessToken: null,
           refreshToken: null,
           isAuthenticated: false,
+          isLoading: false,
           error: null,
         })
       },
@@ -79,9 +78,12 @@ export const useAuthStore = create<AuthState>()(
         if (!refreshToken) return false
 
         try {
-          const response = await api.post<Token>('/auth/refresh', { refresh_token: refreshToken })
+          const response = await api.post<Token>(
+            '/auth/refresh',
+            { refresh_token: refreshToken },
+            { skipAuthRefresh: true },
+          )
           const { access_token, refresh_token } = response.data
-
           set({
             accessToken: access_token,
             refreshToken: refresh_token,
@@ -96,24 +98,25 @@ export const useAuthStore = create<AuthState>()(
       initializeAuth: async () => {
         const { accessToken } = get()
         if (!accessToken) {
-          set({ isLoading: false })
+          set({ isLoading: false, isAuthenticated: false, user: null })
           return
         }
 
+        set({ isLoading: true })
         try {
           const response = await api.get<User>('/auth/me')
-          set({ user: response.data, isAuthenticated: true, isLoading: false })
+          set({ user: response.data, isAuthenticated: true, isLoading: false, error: null })
         } catch {
-          // Try to refresh token
           const refreshed = await get().refreshAccessToken()
-          if (refreshed) {
-            try {
-              const response = await api.get<User>('/auth/me')
-              set({ user: response.data, isAuthenticated: true, isLoading: false })
-            } catch {
-              get().logout()
-            }
-          } else {
+          if (!refreshed) {
+            get().logout()
+            return
+          }
+
+          try {
+            const response = await api.get<User>('/auth/me')
+            set({ user: response.data, isAuthenticated: true, isLoading: false, error: null })
+          } catch {
             get().logout()
           }
         }
@@ -130,11 +133,6 @@ export const useAuthStore = create<AuthState>()(
         accessToken: state.accessToken,
         refreshToken: state.refreshToken,
       }),
-    }
-  )
+    },
+  ),
 )
-
-// Initialize on app start
-if (typeof window !== 'undefined') {
-  useAuthStore.getState().initializeAuth()
-}

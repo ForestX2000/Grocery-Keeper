@@ -1,20 +1,20 @@
 import { useAuthStore } from '../store/authStore'
-import { useRouter } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { useCallback } from 'react'
 
 export function useAuth() {
   const { user, isAuthenticated, isLoading, error, login, logout, refreshAccessToken, initializeAuth, clearError } = useAuthStore()
-  const router = useRouter()
+  const navigate = useNavigate()
 
   const handleLogin = useCallback(async (email: string, password: string) => {
     await login({ email, password })
-    router.navigate('/dashboard')
-  }, [login, router])
+    navigate('/dashboard')
+  }, [login, navigate])
 
   const handleLogout = useCallback(() => {
     logout()
-    router.navigate('/login')
-  }, [logout, router])
+    navigate('/login')
+  }, [logout, navigate])
 
   const hasRole = useCallback((roles: RoleEnum | RoleEnum[]) => {
     if (!user) return false

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api/client'
-import { Card, CardHeader, CardTitle, CardBody } from '../../components/ui/Card'
+import { Card, CardBody } from '../../components/ui/Card'
 import { Table, Thead, Tbody, Tr, Th, Td } from '../../components/ui/Table'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
@@ -9,8 +9,8 @@ import { Select } from '../../components/ui/Input'
 import { Badge } from '../../components/ui/Badge'
 import { Modal } from '../../components/ui/Modal'
 import { formatDate } from '../../utils/date'
-import { Plus, Edit, Trash2, Search, Users, Shield, UserCheck, UserX } from 'lucide-react'
-import { clsx } from 'clsx'
+import toast from 'react-hot-toast'
+import { Plus, Edit, Trash2, Search } from 'lucide-react'
 
 interface User {
   id: number
@@ -86,13 +86,19 @@ export function AdminPage() {
 
       <Card className="p-4">
         <div className="flex flex-col sm:flex-row gap-4">
-          <Input
-            placeholder="Поиск по email или имени..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="flex-1"
-            leftIcon={<Search className="w-4 h-4" />}
-          />
+          <div className="flex items-center w-full border-b-2 border-border focus-within:border-primary transition-colors flex-1">
+            <input
+              type="search"
+              placeholder="Поиск по email или имени..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="input flex-1 pr-4 py-2 text-sm w-full"
+              aria-label="Поиск по email или имени"
+            />
+            <button type="submit" className="text-text-muted hover:text-primary p-2">
+              <Search className="w-4 h-4" />
+            </button>
+          </div>
           <Select
             placeholder="Роль"
             value={roleFilter}
@@ -180,7 +186,14 @@ export function AdminPage() {
   )
 }
 
-function UserForm({ initialData, onSubmit, onClose, submitting }: any) {
+interface UserFormProps {
+  initialData: User | null
+  onSubmit: (data: Partial<User> & { password?: string }) => void
+  onClose: () => void
+  submitting: boolean
+}
+
+function UserForm({ initialData, onSubmit, onClose, submitting }: UserFormProps) {
   const [formData, setFormData] = useState({
     email: initialData?.email || '',
     full_name: initialData?.full_name || '',
@@ -191,7 +204,11 @@ function UserForm({ initialData, onSubmit, onClose, submitting }: any) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    const data = { ...formData }
+    if (!initialData && !formData.password) {
+      toast.error('Пароль обязателен при создании пользователя')
+      return
+    }
+    const data: Partial<User> & { password?: string } = { ...formData }
     if (!data.password) delete data.password
     onSubmit(data)
   }
@@ -204,7 +221,7 @@ function UserForm({ initialData, onSubmit, onClose, submitting }: any) {
         <Select
           label="Роль *"
           value={formData.role}
-          onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+          onChange={(e) => setFormData({ ...formData, role: e.target.value as User['role'] })}
           options={ROLE_OPTIONS}
           required
         />

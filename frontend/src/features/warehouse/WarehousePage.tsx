@@ -4,14 +4,13 @@ import { api } from '../../api/client'
 import { Card, CardHeader, CardTitle, CardBody } from '../../components/ui/Card'
 import { Table, Thead, Tbody, Tr, Th, Td } from '../../components/ui/Table'
 import { Button } from '../../components/ui/Button'
-import { Input } from '../../components/ui/Input'
+import { Input, Textarea } from '../../components/ui/Input'
 import { Select } from '../../components/ui/Input'
 import { Badge } from '../../components/ui/Badge'
 import { Modal, ConfirmModal } from '../../components/ui/Modal'
-import { formatWeight, formatNumber, formatCurrency } from '../../utils/format'
+import { formatWeight, formatCurrency } from '../../utils/format'
 import { formatExpiryBadge } from '../../utils/date'
-import { Plus, Search, Filter, ChevronDown, ChevronUp, Edit, Trash2, Archive, Eye } from 'lucide-react'
-import { clsx } from 'clsx'
+import { Plus, Search, Edit, Archive } from 'lucide-react'
 
 interface Product {
   id: number
@@ -35,6 +34,7 @@ interface Batch {
   expires_at: string
   supplier: string | null
   product: { id: number; name: string; sku: string; unit: string }
+  is_archived: boolean
 }
 
 export function WarehousePage() {
@@ -100,7 +100,8 @@ export function WarehousePage() {
   }
 
   return (
-    <div className="space-y-6">
+    <>
+      <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="page-title">Склад</h1>
@@ -114,13 +115,19 @@ export function WarehousePage() {
       {/* Filters */}
       <Card className="p-4">
         <div className="flex flex-col sm:flex-row gap-4">
-          <Input
-            placeholder="Поиск по названию или SKU..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="flex-1 max-w-md"
-            leftIcon={<Search className="w-4 h-4" />}
-          />
+          <div className="flex items-center w-full border-b-2 border-border focus-within:border-primary transition-colors flex-1 max-w-md">
+            <input
+              type="search"
+              placeholder="Поиск по названию или SKU..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="input flex-1 pr-4 py-2 text-sm w-full"
+              aria-label="Поиск по названию или SKU"
+            />
+            <button type="submit" className="text-text-muted hover:text-primary p-2">
+              <Search className="w-4 h-4" />
+            </button>
+          </div>
           <Select
             placeholder="Категория"
             value={categoryFilter}
@@ -298,6 +305,7 @@ export function WarehousePage() {
       variant="warning"
       loading={archiveBatchMutation.isPending}
     />
+    </>
   )
 }
 
@@ -347,7 +355,7 @@ function BatchForm({ initialData, onSubmit, onClose, submitting }: any) {
         <Input label="Срок годности *" type="date" value={formData.expires_at} onChange={(e) => handleChange('expires_at', e.target.value)} required />
         <Input label="Поставщик" value={formData.supplier} onChange={(e) => handleChange('supplier', e.target.value)} />
       </div>
-      <Input label="Примечания" value={formData.notes} onChange={(e) => handleChange('notes', e.target.value)} multiline rows={3} />
+      <Textarea label="Примечания" value={formData.notes} onChange={(e) => handleChange('notes', e.target.value)} rows={3} />
       <div className="flex justify-end gap-3 pt-4 border-t border-border-light">
         <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>Отмена</Button>
         <Button type="submit" variant="primary" loading={submitting}>{initialData ? 'Сохранить' : 'Создать'}</Button>

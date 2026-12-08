@@ -1,30 +1,53 @@
-import { Outlet } from 'react-router-dom'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Outlet, useLocation } from 'react-router-dom'
+import { Menu, X } from 'lucide-react'
+import { clsx } from 'clsx'
 import { Sidebar } from './Sidebar'
 import { Header } from './Header'
-import { clsx } from 'clsx'
 
 export function Layout() {
-  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
+  const location = useLocation()
+
+  useEffect(() => {
+    setMobileOpen(false)
+  }, [location.pathname])
 
   return (
-    <div className="layout">
-      <Sidebar />
-      <div className={clsx('main-content', sidebarOpen && 'ml-20', !sidebarOpen && 'ml-72')}>
-        <Header onMenuClick={() => setSidebarOpen(true)} />
-        <main className="pt-4 pb-8" role="main">
-          <Outlet />
-        </main>
-      </div>
+    <div className={clsx('layout', collapsed && 'sidebar-collapsed')}>
+      <Sidebar
+        mobileOpen={mobileOpen}
+        collapsed={collapsed}
+        onCollapsedChange={setCollapsed}
+        onNavigate={() => setMobileOpen(false)}
+      />
+      <Header />
 
-      {/* Mobile sidebar overlay */}
-      {sidebarOpen && (
+      <button
+        type="button"
+        className="fixed top-4 left-4 z-[300] min-[769px]:hidden w-11 h-11 bg-surface border-2 border-border rounded-none shadow-lg flex items-center justify-center hover:bg-bg-tertiary transition-colors"
+        onClick={() => setMobileOpen((open) => !open)}
+        aria-label={mobileOpen ? 'Закрыть меню' : 'Открыть меню'}
+        aria-expanded={mobileOpen}
+        aria-controls="main-sidebar"
+      >
+        {mobileOpen ? <X className="w-5 h-5" strokeWidth={3} /> : <Menu className="w-5 h-5" strokeWidth={3} />}
+      </button>
+
+      {mobileOpen && (
         <div
-          className="fixed inset-0 bg-black/50 z-50 lg:hidden"
-          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 bg-black/50 z-[190] min-[769px]:hidden"
+          onClick={() => setMobileOpen(false)}
           aria-hidden="true"
         />
       )}
+
+      <div className="main-content">
+        <main className="pb-8" role="main">
+          <Outlet />
+        </main>
+      </div>
     </div>
   )
 }

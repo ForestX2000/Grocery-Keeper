@@ -59,6 +59,13 @@ class ProductRead(ProductBase):
     updated_at: int
 
 
+class ProductListItem(ProductRead):
+    category: Optional[CategoryRead] = None
+    total_stock: float = 0
+    batches_count: int = 0
+    is_low_stock: bool = False
+
+
 class ProductWithBatches(ProductRead):
     batches: List["BatchRead"] = []
     total_stock: float = 0

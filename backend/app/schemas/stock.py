@@ -8,14 +8,14 @@ from app.models.stock_movement import MovementType
 class StockMovementBase(BaseModel):
     batch_id: int
     movement_type: MovementType
-    quantity: float = Field(..., gt=0)
+    quantity: float
     reference_id: Optional[int] = None
     reference_type: Optional[str] = Field(None, max_length=50)
     notes: Optional[str] = None
 
 
 class StockMovementCreate(StockMovementBase):
-    pass
+    quantity: float = Field(..., gt=0)
 
 
 class StockMovementRead(StockMovementBase):
@@ -29,7 +29,7 @@ class StockMovementRead(StockMovementBase):
 
 
 class StockMovementWithDetails(StockMovementRead):
-    batch: Optional["BatchRead"] = None
+    batch: Optional["BatchWithProduct"] = None
     user: Optional["UserRead"] = None
 
 
@@ -55,6 +55,19 @@ class DishPreparationResponse(BaseModel):
     portions: int
     written_off_batches: List[BatchWriteOff]
     total_cost: float
+
+
+class WasteWriteOff(BaseModel):
+    batch_id: int
+    quantity: float = Field(..., gt=0)
+    reason: str = Field(..., min_length=1, max_length=500)
+
+
+class WasteWriteOffResponse(BaseModel):
+    batch_id: int
+    quantity: float
+    movement_id: int
+    reason: str
 
 
 class StockLevelRead(BaseModel):
@@ -86,6 +99,6 @@ class BatchAvailability(BaseModel):
 
 
 # Forward references
-from app.schemas.batch import BatchRead
+from app.schemas.batch import BatchWithProduct
 from app.schemas.user import UserRead
 StockMovementWithDetails.model_rebuild()

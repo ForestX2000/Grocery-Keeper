@@ -57,7 +57,7 @@ async def create_batch(
     return batch
 
 
-@router.get("", response_model=list[BatchRead])
+@router.get("", response_model=list[BatchWithProduct])
 async def list_batches(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
@@ -146,6 +146,8 @@ async def update_batch(
         raise NotFoundError("Batch", batch_id)
 
     update_data = batch_data.model_dump(exclude_unset=True)
+    if update_data.get("is_archived") is True and float(batch.quantity_remaining) > 0:
+        raise ConflictError("Cannot archive batch with remaining quantity")
     if "expires_at" in update_data and "produced_at" in update_data:
         if update_data["expires_at"] <= update_data["produced_at"]:
             raise ConflictError("Expiry date must be after production date")

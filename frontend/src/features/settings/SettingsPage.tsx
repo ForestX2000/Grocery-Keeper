@@ -1,19 +1,20 @@
 import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { api } from '../../api/client'
+import { useMutation } from '@tanstack/react-query'
 import { useAuthStore } from '../../store/authStore'
+import { api } from '../../api/client'
 import { Card, CardHeader, CardTitle, CardBody } from '../../components/ui/Card'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
 import { Select } from '../../components/ui/Input'
+import { Badge } from '../../components/ui/Badge'
 import { formatDate } from '../../utils/date'
-import { User, Bell, Shield, Palette, Database, Download, Upload, Trash2, Key } from 'lucide-react'
+import { getApiErrorMessage } from '../../utils/errors'
+import { User, Bell, Palette, Database, Download, Upload, Trash2, Key } from 'lucide-react'
 import { clsx } from 'clsx'
 import toast from 'react-hot-toast'
 
 export function SettingsPage() {
   const { user, initializeAuth } = useAuthStore()
-  const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState<'profile' | 'notifications' | 'appearance' | 'data'>('profile')
 
   // Profile form state
@@ -25,7 +26,15 @@ export function SettingsPage() {
     confirm_password: '',
   })
 
-  const [notifications, setNotifications] = useState({
+  const [notifications, setNotifications] = useState<{
+    email_low_stock: boolean
+    email_expiring: boolean
+    email_stop_list: boolean
+    push_low_stock: boolean
+    push_expiring: boolean
+    push_stop_list: boolean
+    expiry_warning_days: number
+  }>({
     email_low_stock: true,
     email_expiring: true,
     email_stop_list: true,
@@ -35,7 +44,12 @@ export function SettingsPage() {
     expiry_warning_days: 3,
   })
 
-  const [appearance, setAppearance] = useState({
+  const [appearance, setAppearance] = useState<{
+    theme: string
+    compact_mode: boolean
+    show_icons: boolean
+    animations: boolean
+  }>({
     theme: 'system',
     compact_mode: false,
     show_icons: true,
@@ -43,13 +57,25 @@ export function SettingsPage() {
   })
 
   const updateProfileMutation = useMutation({
-    mutationFn: (data: any) => api.patch('/users/me', data),
+    mutationFn: (data: any) => {
+      const payload: Record<string, unknown> = { ...data }
+      if (payload.new_password) {
+        payload.password = payload.new_password
+        delete payload.new_password
+        delete payload.confirm_password
+      } else {
+        delete payload.new_password
+        delete payload.confirm_password
+        delete payload.current_password
+      }
+      return api.patch(`/users/${user?.id}`, payload)
+    },
     onSuccess: () => {
       toast.success('Профиль обновлен')
-      initializeAuth()
+      void initializeAuth()
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.detail || 'Ошибка обновления')
+    onError: (error: unknown) => {
+      toast.error(getApiErrorMessage(error, 'Ошибка обновления профиля'))
     },
   })
 
@@ -59,12 +85,10 @@ export function SettingsPage() {
       toast.error('Пароли не совпадают')
       return
     }
-    const data = { ...profileData }
-    if (!data.current_password) delete data.current_password
-    if (!data.new_password) {
-      delete data.new_password
-      delete data.confirm_password
-    }
+    const data: Record<string, string> = {}
+    Object.entries(profileData).forEach(([key, value]) => {
+      if (value !== '') data[key] = value
+    })
     updateProfileMutation.mutate(data)
   }
 
@@ -91,7 +115,7 @@ export function SettingsPage() {
     const reader = new FileReader()
     reader.onload = (event) => {
       try {
-        const data = JSON.parse(event.target?.result as string)
+        JSON.parse(event.target?.result as string)
         // In real app, this would call an import endpoint
         toast.success('Данные импортированы (демо)')
       } catch {
@@ -231,7 +255,7 @@ export function SettingsPage() {
                       </div>
                       <input
                         type="checkbox"
-                        checked={notifications[item.key as keyof typeof notifications]}
+                        checked={notifications[item.key as keyof typeof notifications] as boolean}
                         onChange={(e) => setNotifications({ ...notifications, [item.key]: e.target.checked })}
                         className="w-5 h-5 border-2 border-border"
                       />
@@ -252,7 +276,7 @@ export function SettingsPage() {
                       <p className="font-medium">{item.label}</p>
                       <input
                         type="checkbox"
-                        checked={notifications[item.key as keyof typeof notifications]}
+                        checked={notifications[item.key as keyof typeof notifications] as boolean}
                         onChange={(e) => setNotifications({ ...notifications, [item.key]: e.target.checked })}
                         className="w-5 h-5 border-2 border-border"
                       />
@@ -321,7 +345,7 @@ export function SettingsPage() {
                       </div>
                       <input
                         type="checkbox"
-                        checked={appearance[item.key as keyof typeof appearance]}
+                        checked={appearance[item.key as keyof typeof appearance] as boolean}
                         onChange={(e) => setAppearance({ ...appearance, [item.key]: e.target.checked })}
                         className="w-5 h-5 border-2 border-border"
                       />

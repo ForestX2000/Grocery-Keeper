@@ -1,6 +1,7 @@
 from datetime import datetime, UTC
+from decimal import Decimal, ROUND_DOWN
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, delete
+from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 
 from app.models.dish import Dish, RecipeItem
@@ -11,8 +12,12 @@ from app.services.stock_service import calc_dish_availability, get_batches_fefo
 from app.api.v1.endpoints.ws import manager
 
 
+def _money(value: Decimal | float | int) -> Decimal:
+    return Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+
+
 async def find_missing_ingredient(db: AsyncSession, dish_id: int) -> str:
-    """Find which ingredient is missing for a dish"""
+    """Find which ingredient is missing for a dish."""
     recipe_result = await db.execute(
         select(RecipeItem)
         .options(selectinload(RecipeItem.product))
@@ -29,38 +34,43 @@ async def find_missing_ingredient(db: AsyncSession, dish_id: int) -> str:
 
 
 async def calc_dish_availability_for_product(db: AsyncSession, product_id: int, qty_per_portion: float) -> int:
-    """Calculate available portions for a single product"""
-    from sqlalchemy import func
-    from app.models.batch import Batch
-
+    """Calculate available portions for a single product."""
     stock_result = await db.execute(
         select(func.sum(Batch.quantity_remaining))
         .where(
             Batch.product_id == product_id,
-            Batch.is_archived == False,
+            Batch.is_archived.is_(False),
             Batch.quantity_remaining > 0,
+            Batch.expires_at > datetime.now(UTC),
         )
     )
-    total_available = stock_result.scalar() or 0
+    total_available = Decimal(str(stock_result.scalar() or 0))
 
     if total_available <= 0:
         return 0
 
-    return int(total_available / qty_per_portion)
+    portion = Decimal(str(qty_per_portion))
+    if portion <= 0:
+        return 0
+
+    return int((total_available / portion).quantize(Decimal("1"), rounding=ROUND_DOWN))
 
 
-async def recompute_stop_list(db: AsyncSession):
-    """Recompute stop list based on current stock levels"""
+async def recompute_stop_list(db: AsyncSession, *, user_id: int | None = None):
+    """Recompute stop list based on current stock levels.
+
+    Only auto-generated entries are managed here. Manual entries created by
+    staff are left untouched and never overwritten by recomputation.
+    """
     # Get all active dishes
     dishes_result = await db.execute(
-        select(Dish).where(Dish.is_active == True)
+        select(Dish).where(Dish.is_active.is_(True))
     )
     dishes = dishes_result.scalars().all()
 
     # Get current auto-generated stop list entries
     current_auto = await db.execute(
-        select(StopListEntry)
-        .where(StopListEntry.auto_generated == True)
+        select(StopListEntry).where(StopListEntry.auto_generated.is_(True))
     )
     current_auto_entries = {e.dish_id: e for e in current_auto.scalars().all()}
 
@@ -79,13 +89,11 @@ async def recompute_stop_list(db: AsyncSession):
     # Update existing entries
     for dish_id, entry_data in new_auto_entries.items():
         if dish_id in current_auto_entries:
-            # Update existing
             entry = current_auto_entries[dish_id]
             entry.reason = entry_data["reason"]
             entry.resolved_at = None
             entry.resolved_by = None
         else:
-            # Create new
             entry = StopListEntry(**entry_data)
             db.add(entry)
 
@@ -93,6 +101,7 @@ async def recompute_stop_list(db: AsyncSession):
     for dish_id, entry in current_auto_entries.items():
         if dish_id not in new_auto_entries:
             entry.resolved_at = datetime.now(UTC)
+            entry.resolved_by = user_id
 
     await db.commit()
 

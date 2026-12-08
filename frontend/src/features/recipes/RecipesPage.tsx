@@ -4,11 +4,11 @@ import { api } from '../../api/client'
 import { Card, CardHeader, CardTitle, CardBody } from '../../components/ui/Card'
 import { Table, Thead, Tbody, Tr, Th, Td } from '../../components/ui/Table'
 import { Button } from '../../components/ui/Button'
-import { Input } from '../../components/ui/Input'
+import { Input, Textarea } from '../../components/ui/Input'
 import { Select } from '../../components/ui/Input'
 import { Badge } from '../../components/ui/Badge'
 import { Modal } from '../../components/ui/Modal'
-import { formatNumber, formatWeight } from '../../utils/format'
+import { formatNumber } from '../../utils/format'
 import { Plus, Edit, Trash2, Search, ChefHat, BookOpen } from 'lucide-react'
 import { clsx } from 'clsx'
 
@@ -19,6 +19,8 @@ interface Dish {
   category: string | null
   sale_price: number
   is_active: boolean
+  is_in_stop_list: boolean
+  stop_list_reason: string | null
   recipe_items: Array<{
     id: number
     product_id: number
@@ -73,13 +75,6 @@ export function RecipesPage() {
     },
   })
 
-  const deleteDishMutation = useMutation({
-    mutationFn: (id: number) => api.delete(`/dishes/${id}`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['dishes'] })
-    },
-  })
-
   const addRecipeItemMutation = useMutation({
     mutationFn: ({ dishId, data }: { dishId: number; data: any }) => api.post(`/dishes/${dishId}/recipe`, data),
     onSuccess: () => {
@@ -106,7 +101,8 @@ export function RecipesPage() {
   })
 
   return (
-    <div className="space-y-6">
+    <>
+      <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="page-title">Рецепты и блюда</h1>
@@ -143,7 +139,7 @@ export function RecipesPage() {
                     {dish.is_in_stop_list && <Badge variant="error">Стоп-лист</Badge>}
                     {!dish.is_active && <Badge variant="outline">Неактивно</Badge>}
                   </div>
-                  <p className="text-text-muted text-sm mt-1">Цена: {formatNumber(dish.sale_price, 2)} ₽ • {dish.recipe_items.length} ингредиентов</p>
+                  <p className="text-text-muted text-sm mt-1">Цена: {formatNumber(dish.sale_price, 2)} ₽ • {dish.recipe_items?.length ?? 0} ингредиентов</p>
                 </div>
               </div>
               <div className="flex gap-2">
@@ -157,7 +153,7 @@ export function RecipesPage() {
             </div>
           </CardHeader>
           <CardBody className="pt-0">
-            {dish.recipe_items.length > 0 ? (
+            {(dish.recipe_items?.length ?? 0) > 0 ? (
               <Table>
                 <Thead>
                   <Tr>
@@ -214,30 +210,33 @@ export function RecipesPage() {
         initialData={editingDish}
         categories={categories || []}
         onSubmit={editingDish
-          ? (data) => updateDishMutation.mutate({ id: editingDish.id, data })
-          : (data) => createDishMutation.mutate(data)}
+          ? (data: any) => updateDishMutation.mutate({ id: editingDish.id, data })
+          : (data: any) => createDishMutation.mutate(data)}
         onClose={() => { setShowDishModal(false); setEditingDish(null); }}
         submitting={createDishMutation.isPending || updateDishMutation.isPending}
       />
     </Modal>
 
     {/* Recipe Item Modal */}
-    <Modal isOpen={!!showRecipeModal} onClose={() => setShowRecipeModal(null)} title={showRecipeModal?.editingItem ? 'Редактировать ингредиент' : 'Добавить ингредиент'} size="md">
-      <RecipeItemForm
-        dish={showRecipeModal!.dish}
-        initialData={showRecipeModal?.editingItem}
-        products={products || []}
-        onSubmit={(data) => {
-          if (showRecipeModal?.editingItem) {
-            updateRecipeItemMutation.mutate({ dishId: showRecipeModal.dish.id, itemId: showRecipeModal.editingItem.id, data })
-          } else {
-            addRecipeItemMutation.mutate({ dishId: showRecipeModal!.dish.id, data })
-          }
-        }}
-        onClose={() => setShowRecipeModal(null)}
-        submitting={addRecipeItemMutation.isPending || updateRecipeItemMutation.isPending}
-      />
-    </Modal>
+    {showRecipeModal && (
+      <Modal isOpen={true} onClose={() => setShowRecipeModal(null)} title={showRecipeModal.editingItem ? 'Редактировать ингредиент' : 'Добавить ингредиент'} size="md">
+        <RecipeItemForm
+          dish={showRecipeModal.dish}
+          initialData={showRecipeModal.editingItem}
+          products={products || []}
+          onSubmit={(data: any) => {
+            if (showRecipeModal.editingItem) {
+              updateRecipeItemMutation.mutate({ dishId: showRecipeModal.dish.id, itemId: showRecipeModal.editingItem.id, data })
+            } else {
+              addRecipeItemMutation.mutate({ dishId: showRecipeModal.dish.id, data })
+            }
+          }}
+          onClose={() => setShowRecipeModal(null)}
+          submitting={addRecipeItemMutation.isPending || updateRecipeItemMutation.isPending}
+        />
+      </Modal>
+    )}
+    </>
   )
 }
 
@@ -267,7 +266,7 @@ function DishForm({ initialData, categories, onSubmit, onClose, submitting }: an
         <Input label="Код блюда *" value={formData.code} onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase() })} required />
         <Input label="Название *" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} required />
       </div>
-      <Input label="Описание" value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} multiline rows={2} />
+      <Textarea label="Описание" value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} rows={2} />
       <div className="grid grid-2 gap-4">
         <Select
           label="Категория"
@@ -293,7 +292,8 @@ function DishForm({ initialData, categories, onSubmit, onClose, submitting }: an
 }
 
 function RecipeItemForm({ dish, initialData, products, onSubmit, onClose, submitting }: any) {
-  const usedProductIds = dish.recipe_items.filter((i: any) => i.id !== initialData?.id).map((i: any) => i.product_id)
+  const recipeItems = dish?.recipe_items ?? []
+  const usedProductIds = recipeItems.filter((i: any) => i.id !== initialData?.id).map((i: any) => i.product_id)
   const availableProducts = products.filter((p: any) => !usedProductIds.includes(p.id))
 
   const [formData, setFormData] = useState({
@@ -301,8 +301,10 @@ function RecipeItemForm({ dish, initialData, products, onSubmit, onClose, submit
     quantity_per_portion: initialData?.quantity_per_portion || '',
     unit: initialData?.unit || '',
     notes: initialData?.notes || '',
-    sort_order: initialData?.sort_order || dish.recipe_items.length,
+    sort_order: initialData?.sort_order ?? recipeItems.length,
   })
+
+  if (!dish) return null
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -328,7 +330,7 @@ function RecipeItemForm({ dish, initialData, products, onSubmit, onClose, submit
         <Input label="Ед. изм. *" value={formData.unit} onChange={(e) => setFormData({ ...formData, unit: e.target.value })} required />
       </div>
       <Input label="Порядок" type="number" value={formData.sort_order} onChange={(e) => setFormData({ ...formData, sort_order: e.target.value })} />
-      <Input label="Примечания" value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} multiline rows={2} />
+      <Textarea label="Примечания" value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} rows={2} />
       <div className="flex justify-end gap-3 pt-4 border-t border-border-light">
         <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>Отмена</Button>
         <Button type="submit" variant="primary" loading={submitting}>{initialData ? 'Сохранить' : 'Добавить'}</Button>

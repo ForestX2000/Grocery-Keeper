@@ -1,7 +1,7 @@
-from fastapi import HTTPException, Request, status
+from fastapi import Request, status
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
+from decimal import Decimal
 import structlog
 
 logger = structlog.get_logger()
@@ -55,14 +55,14 @@ class ForbiddenError(AppException):
 
 
 class InsufficientStockError(AppException):
-    def __init__(self, product_name: str, needed: float, available: float):
+    def __init__(self, product_name: str, needed: float, available: float | int | Decimal):
         super().__init__(
             message=f"Insufficient stock for {product_name}",
             status_code=status.HTTP_409_CONFLICT,
             details={
                 "product": product_name,
-                "needed": needed,
-                "available": available,
+                "needed": float(needed),
+                "available": float(available),
             },
         )
 
@@ -81,11 +81,11 @@ async def app_exception_handler(request: Request, exc: AppException) -> JSONResp
     )
 
 
-async def validation_exception_handler(request: Request, exc: ValidationError) -> JSONResponse:
-    logger.warning("validation_error", path=request.url.path, errors=exc.errors())
+async def validation_exception_handler(request: Request, exc: ValueError) -> JSONResponse:
+    logger.warning("validation_error", path=request.url.path, error=str(exc))
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content={"detail": "Validation error", "errors": exc.errors()},
+        content={"detail": str(exc)},
     )
 
 

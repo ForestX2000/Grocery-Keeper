@@ -71,6 +71,8 @@ class DishRead(DishBase):
 
 class DishWithRecipe(DishRead):
     recipe: List[RecipeItemWithProduct] = []
+    # Kept for backwards compatibility with the current frontend list views.
+    recipe_items: List[RecipeItemWithProduct] = []
     available_portions: int = 0
     is_in_stop_list: bool = False
     stop_list_reason: Optional[str] = None

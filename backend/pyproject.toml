@@ -11,9 +11,11 @@ dependencies = [
     "alembic==1.13.*",
     "asyncpg==0.29.*",
     "pydantic==2.9.*",
+    "pydantic[email]==2.9.*",
     "pydantic-settings==2.5.*",
     "python-jose[cryptography]==3.3.*",
-    "passlib[bcrypt]==1.7.*",
+    "passlib==1.7.4",
+    "bcrypt==4.0.1",
     "python-multipart==0.0.*",
     "redis==5.0.*",
     "apscheduler==3.10.*",
@@ -21,6 +23,7 @@ dependencies = [
     "python-dotenv==1.0.*",
     "structlog==24.1.*",
     "orjson==3.10.*",
+    "prometheus-client==0.19.*",
 ]
 
 [project.optional-dependencies]
@@ -73,6 +76,7 @@ explicit_package_bases = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["app/tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
