@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "Grocery Keeper"
     APP_ENV: str = "development"
     DEBUG: bool = True
+    SEED_DEMO_DATA: bool = True
     SECRET_KEY: str = Field(default_factory=lambda: secrets.token_urlsafe(64))
     API_PREFIX: str = "/api/v1"
 
