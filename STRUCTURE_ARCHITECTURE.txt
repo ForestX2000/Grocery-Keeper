@@ -1,0 +1,239 @@
+================================================================================
+GROCERY KEEPER - СТРУКТУРА ВЗАИМОДЕЙСТВИЙ И АРХИТЕКТУРА
+================================================================================
+Дата: 08.12.2026
+Проект: Grocery Keeper - Restaurant Inventory Management System
+Стек: FastAPI + SQLAlchemy 2.0 + PostgreSQL + Redis + JWT + WebSocket
+      React 19 + TypeScript + Vite + TailwindCSS 4 + Zustand
+
+================================================================================
+1. ОБЩАЯ АРХИТЕКТУРА (Слои)
+================================================================================
+
+[Браузер / Клиент]
+      |
+[Reverse Proxy: Nginx]  (порт 3000) - статика frontend, прокси API/WebSocket
+      |
+[Backend: FastAPI]      (порт 8000) - API, WebSocket, Prometheus metrics
+      |
+[PostgreSQL]            (порт 5432) - основные данные (продукты, партии, блюда, пользователи)
+[Redis]                 (порт 6379) - кэш, WebSocket pub/sub, стоп-лист обновления
+[Prometheus + Grafana]  (порты 9090, 3001) - мониторинг
+
+--------------------------------------------------------------------------------
+2. ФРОНТЕНД (React 19 + TypeScript + Vite + TailwindCSS 4 + Zustand)
+--------------------------------------------------------------------------------
+
+2.1 Точка входа: frontend/src/main.tsx
+  - React StrictMode
+  - QueryClientProvider (TanStack React Query) - кэш серверного состояния
+  - BrowserRouter - маршрутизация
+  - Toaster (react-hot-toast) - уведомления
+  - ReactQueryDevtools
+  - ErrorBoundary - глобальный перехват ошибок UI
+  - StrictMode + initializeAuth() при montirovanie
+
+2.2 Маршрутизация: frontend/src/App.tsx
+  - Публичный маршрут: /login (LoginPage)
+  - Защищённые маршруты через Layout:
+    * /dashboard - DashboardPage
+    * /warehouse - WarehousePage
+    * /kitchen - KitchenPage
+    * /recipes - RecipesPage
+    * /reports - ReportsPage
+    * /admin - AdminPage (только admin)
+    * /settings - SettingsPage
+  - ProtectedRoute проверяет: isAuthenticated, user.role, allowedRoles
+  - PublicRoute перенаправляет на /dashboard если уже авторизован
+
+2.3 Layout: frontend/src/components/layout/Layout.tsx
+  - Sidebar (левая навигация)
+  - Header (поиск, уведомления, профиль пользователя)
+  - Мобильная кнопка гамбургер (fixed top-4 left-4, lg:hidden)
+  - Мобильный оверлей (fixed inset-0, z-[190])
+  - main-content с Outlet (динамические страницы)
+
+2.4 Sidebar: frontend/src/components/layout/Sidebar.tsx
+  - Навигационные элементы из config/routes.ts (APP_ROUTES)
+  - Фильтрация по ролям пользователя (user.role)
+  - Кнопка свернуть/развернуть (desktop)
+  - Кнопка Выход (только desktop, mobile через Header)
+  - Подсветка активного элемента (aria-current="page")
+
+2.5 Header: frontend/src/components/layout/Header.tsx
+  - Поисковая строка (поиск продуктов, блюд, партий)
+  - Колокол уведомлений (дропдаун, счётчик непрочитанных)
+  - Меню пользователя (имя, email, роль, Профиль, Настройки, Выход)
+  - Закрытие дропдаунов по клику вне элемента + Escape
+
+2.6 Страницы (Features):
+  - DashboardPage: статистика, недавние движения, истекающие партии
+  - WarehousePage: продукты, партии, FEFO, приёмка, архивация
+  - KitchenPage: приготовление блюд, стоп-лист, рекомендации
+  - RecipesPage: блюда, рецепты, ингредиенты
+  - ReportsPage: сводка, продажи, списания, оборот, склад
+  - AdminPage: пользователи (CRUD, роли)
+  - SettingsPage: профиль, уведомления, внешний вид, данные
+
+2.7 Общие UI компоненты (ui/):
+  - Button, Input, Select, Textarea, Card, Table, Badge, Modal, ConfirmModal
+
+2.8 Хуки:
+  - useAuth(): обёртка над authStore (login, logout, hasRole, refreshToken)
+  - useWebSocket(): WebSocket соединение, подписка на комнаты, переподключение
+
+2.9 Store (Zustand): frontend/src/store/authStore.ts
+  - user, accessToken, refreshToken, isAuthenticated, isLoading, error
+  - login(), register(), logout(), refreshAccessToken(), initializeAuth()
+  - persist в localStorage (только токены)
+  - Авто-инициализация при загрузке приложения
+
+2.10 API Client (Axios): frontend/src/api/client.ts
+  - Базовый URL: /api/v1
+  - Request interceptor: добавление Bearer токена из authStore
+  - Response interceptor: обработка 401, refresh токена, очередь запросов
+  - endpoints: auth, users, categories, products, batches, dishes, stock, stopList, recommendations
+
+================================================================================
+3. БЭКЕНД (FastAPI + SQLAlchemy 2.0 + PostgreSQL + Redis)
+================================================================================
+
+3.1 Точка входа: backend/app/main.py
+  - CORS, MetricsMiddleware, Exception handlers
+  - Lifespan: init_db, создание первого админа, scheduler (просроченные партии)
+  - Routes: /api/v1 (все API), /health, /health/details, /metrics
+  - WebSocket: /api/v1/ws/notifications
+
+3.2 API Endpoints (api/v1/endpoints/):
+  - /auth: login, refresh, me, register
+  - /users: CRUD пользователей (только admin)
+  - /products: CRUD продуктов + категории
+  - /batches: CRUD партий, FEFO preview, архивация
+  - /dishes: CRUD блюд + рецепты (RecipeItem)
+  - /stock: уровни, движения, приготовление блюд, инвентаризация, утилизация
+  - /stop-list: просмотр, пересчёт, разрешение, ручные записи
+  - /reports: склад, списания, продажи, сводка (JSON/CSV/Excel)
+  - /recommendations: приоритетные блюда, истекающие продукты
+
+3.3 Сервисный слой (app/services/):
+  - stock_service.py: FEFO списание, инвентаризация, доступность блюд, уровни склада
+  - stop_list_service.py: пересчёт стоп-листа на основе остатков
+  - recommendation_service.py: приоритеты блюд, истекающие продукты
+  - notification_service.py: уведомления (не подключён полностью)
+
+3.4 Модели данных (app/models/):
+  - User: id, email, full_name, role, is_active, is_superuser, created_at...
+  - Product: id, sku, name, category_id, unit, min_stock_level, is_active...
+  - Batch: id, product_id, batch_number, quantity_received, quantity_remaining, expires_at...
+  - Dish: id, code, name, sale_price, is_active, popularity_score...
+  - RecipeItem: id, dish_id, product_id, quantity_per_portion, unit...
+  - StockMovement: id, batch_id, movement_type, quantity, quantity_before, quantity_after...
+  - StopListEntry: id, dish_id, reason, auto_generated, resolved_at...
+
+3.5 Схемы (app/schemas/): Pydantic валидация для запросов/ответов API
+
+3.6 Исключения (app/core/exceptions.py):
+  - AppException, NotFoundError, ConflictError, UnauthorizedError, ForbiddenError
+  - InsufficientStockError (продукт, нужно, есть)
+
+3.7 Промежуточное ПО (middleware):
+  - MetricsMiddleware: счётчики HTTP запросов
+  - CORS: разрешённые origins из конфига
+
+================================================================================
+4. ПОТОКИ ДАННЫХ (Interaction Flows)
+================================================================================
+
+4.1 Авторизация (Login):
+  Пользователь -> POST /auth/login (email, password)
+  -> Backend проверяет пароль (bcrypt)
+  -> Возвращает access_token + refresh_token
+  -> Frontend сохраняет в Zustand store + localStorage
+  -> initializeAuth() загружает профиль пользователя (/auth/me)
+  -> Перенаправление на /dashboard
+
+4.2 Приготовление блюда (FEFO списание):
+  Пользователь выбирает блюдо в KitchenPage
+  -> POST /stock/prepare (dish_id, portions)
+  -> Backend: write_off_for_dish()
+    1. Загружает рецепт блюда (RecipeItem)
+    2. Для каждого ингредиента: get_batches_fefo() (сортировка по expires_at)
+    3. Блокировка партий (SELECT FOR UPDATE)
+    4. Списывает количество из каждой партии
+    5. Создаёт StockMovement (type=OUT, reference_type=dish_preparation)
+  -> Возвращает список списанных партий с стоимостью
+  -> Инвалидация запросов: dishes, stock-levels, stop-list
+
+4.3 Приёмка партии (Warehouse):
+  Пользователь заполняет форму партии
+  -> POST /batches (product_id, batch_number, quantity_received, unit_cost, expires_at...)
+  -> Backend создаёт Batch + StockMovement (type=IN)
+  -> Инвалидация: batches, products
+
+4.4 Стоп-лист:
+  При любом изменении остатков (prepare, waste, inventory)
+  -> POST /stop-list/recompute
+  -> Backend: рекурсивно проверяет все активные блюда
+  -> Если ингредиентов нет -> создаёт StopListEntry (auto_generated)
+  -> Если появились -> помечает resolved_at
+  -> WebSocket broadcast: stop-list обновлён
+
+4.5 Отчёты:
+  GET /reports/{stock|waste|sales|waste-summary}?format={json|csv|excel}&date_from=&date_to=
+  -> Возвращает JSON или файл для скачивания
+
+================================================================================
+5. ВЗАИМОДЕЙСТВИЕ МОБИЛЬНЫХ ЭЛЕМЕНТОВ
+================================================================================
+
+5.1 Mobile Sidebar:
+  - Ширина <= 768px: sidebar имеет transform: translateX(-100%) (скрыт слева)
+  - Кнопка гамбургер: fixed top-4 left-4 z-[300], lg:hidden (скрыта на desktop)
+  - При клике: mobileOpen = true -> sidebar gets class 'open' -> transform: translateX(0)
+  - Оверлей: fixed inset-0 bg-black/50 z-[190] (закрывает sidebar при клике)
+  - При навигации по элементам sidebar: mobileOpen сбрасывается в false
+
+5.2 Mobile Header:
+  - left: 0 (не смещён на 280px как на desktop)
+  - Поиск скрыт (hidden md:block)
+  - Имя пользователя скрыто (hidden md:inline)
+
+5.3 Desktop Sidebar:
+  - Ширина 280px (или 64px если collapsed)
+  - Кнопка свернуть/развернуть (фиксированная справа внизу сайдбара)
+  - main-content имеет margin-left: 280px (или 64px если collapsed)
+
+================================================================================
+6. БЕЗОПАСНОСТЬ (RBAC + JWT)
+================================================================================
+
+6.1 Роли:
+  - admin: полный доступ, управление пользователями
+  - manager: продукты, партии, блюда, рецепты, отчёты, стоп-лист
+  - storekeeper: продукты, партии, инвентаризация, остатки
+  - cook: приготовление блюд, просмотр стоп-листа, рекомендации
+
+6.2 JWT:
+  - Access token: 30 минут
+  - Refresh token: 7 дней
+  - Авто-обновление при 401
+  - Логаут при неудачном refresh
+
+6.3 Защита маршрутов:
+  - ProtectedRoute проверяет isAuthenticated и allowedRoles
+  - Backend: require_roles() dependency на каждом endpoint
+
+================================================================================
+7. ИЗВЕСТНЫЕ ОГРАНИЧЕНИЯ / TODO
+================================================================================
+
+- WebSocket (useWebSocket) подключён, но backend listener не полностью реализован
+- PWA Service Worker: иконки 1x1 (нужны реальные изображения)
+- E2E Playwright на мобильном: проблемы с CSS селекторами
+- Дашборд: статистика пока заглушка (нули)
+- Настройки профиля/уведомлений: частично эфемерные (не все сохраняются на сервер)
+- Docker сборка: требует доступа к Docker Hub (registry-1.docker.io)
+
+================================================================================
+КОНЕЦ ДОКУМЕНТА
+================================================================================

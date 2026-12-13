@@ -25,7 +25,7 @@ export function LoginPage() {
   } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      email: 'admin@grocery-keeper.local',
+      email: 'admin@example.com',
       password: 'ChangeMe123!',
     },
   })
@@ -72,7 +72,7 @@ export function LoginPage() {
                 {...register('email')}
                 label="Email"
                 type="email"
-                placeholder="admin@grocery-keeper.local"
+                placeholder="admin@example.com"
                 error={errors.email?.message}
                 autoComplete="email"
                 disabled={isLoading}
@@ -115,7 +115,7 @@ export function LoginPage() {
 
             <div className="mt-6 p-3 bg-bg-tertiary border border-border-light text-xs text-text-muted">
               <p className="font-bold mb-1">Демо доступ:</p>
-              <p>Email: admin@grocery-keeper.local</p>
+              <p>Email: admin@example.com</p>
               <p>Пароль: ChangeMe123!</p>
             </div>
           </CardBody>

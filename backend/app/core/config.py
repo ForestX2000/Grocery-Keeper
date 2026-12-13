@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     JWT_REFRESH_EXPIRE_DAYS: int = 7
 
     # First Admin
-    FIRST_ADMIN_EMAIL: str = "admin@grocery-keeper.local"
+    FIRST_ADMIN_EMAIL: str = "admin@example.com"
     FIRST_ADMIN_PASSWORD: str = "ChangeMe123!"
     FIRST_ADMIN_FULL_NAME: str = "System Administrator"
 

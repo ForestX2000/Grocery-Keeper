@@ -1,0 +1,16 @@
+node_modules
+dist
+build
+*.log
+npm-debug.log*
+.git
+.gitignore
+README.md
+.env*
+.vscode
+.idea
+*.swp
+*.swo
+Dockerfile
+docker-compose.yml
+*.md
