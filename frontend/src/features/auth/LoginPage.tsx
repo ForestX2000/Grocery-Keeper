@@ -25,7 +25,7 @@ export function LoginPage() {
     formState: { errors },
   } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: '', password: '' },
+    defaultValues: { email: 'admin@example.com', password: 'ChangeMe123!' },
   })
 
   const onSubmit = async (data: LoginForm) => {
@@ -70,7 +70,7 @@ export function LoginPage() {
                 {...register('email')}
                 label="Email"
                 type="email"
-                placeholder="name@example.com"
+                placeholder="admin@example.com"
                 error={errors.email?.message}
                 autoComplete="email"
                 disabled={isLoading}
@@ -100,6 +100,12 @@ export function LoginPage() {
                 Войти
               </Button>
             </form>
+
+            <div className="mt-6 p-3 bg-bg-tertiary border border-border-light text-xs text-text-muted">
+              <p className="font-bold mb-1">Демо доступ:</p>
+              <p>Email: admin@example.com</p>
+              <p>Пароль: ChangeMe123!</p>
+            </div>
           </CardBody>
         </Card>
 
