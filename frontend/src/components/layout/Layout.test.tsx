@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { BrowserRouter } from 'react-router-dom'
 import { Layout } from './Layout'
@@ -9,6 +9,28 @@ import '@testing-library/jest-dom'
 vi.mock('../../store/authStore', () => ({
   useAuthStore: vi.fn(),
 }))
+
+vi.mock('../../hooks/useInventoryAlerts', () => ({
+  useInventoryAlerts: () => ({ expiring: { data: [] }, stopList: { data: [] } }),
+}))
+
+// jsdom does not implement the modal methods.
+Object.defineProperties(HTMLDialogElement.prototype, {
+  showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true } },
+  close: { configurable: true, value(this: HTMLDialogElement) { this.open = false } },
+})
+
+function renderLayout(mobile = false) {
+  const mediaQuery = new EventTarget()
+  vi.spyOn(window, 'matchMedia').mockImplementation(query => Object.assign(mediaQuery, {
+    matches: mobile,
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+  }))
+  return render(<BrowserRouter><Layout /></BrowserRouter>)
+}
 
 const mockUser = {
   id: 1,
@@ -31,35 +53,28 @@ describe('Layout', () => {
     })
   })
 
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('renders sidebar and header', () => {
-    render(
-      <BrowserRouter>
-        <Layout />
-      </BrowserRouter>
-    )
+    renderLayout()
 
     expect(screen.getByText('Grocery Keeper')).toBeInTheDocument()
     expect(screen.getByPlaceholderText('Поиск продуктов, блюд, партий...')).toBeInTheDocument()
     expect(screen.getByText('System Administrator')).toBeInTheDocument()
   })
 
-  it('shows mobile menu button in DOM', () => {
-    render(
-      <BrowserRouter>
-        <Layout />
-      </BrowserRouter>
-    )
+  it('shows the mobile menu and search controls at a narrow width', () => {
+    renderLayout(true)
 
-    const mobileToggle = document.querySelector('button[aria-label="Открыть меню"]')
-    expect(mobileToggle).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Открыть меню' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Поиск' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
   })
 
   it('toggles mobile sidebar when hamburger clicked', () => {
-    render(
-      <BrowserRouter>
-        <Layout />
-      </BrowserRouter>
-    )
+    renderLayout(true)
 
     const mobileToggle = screen.getByLabelText('Открыть меню')
     expect(mobileToggle).toHaveAttribute('aria-expanded', 'false')
@@ -67,24 +82,18 @@ describe('Layout', () => {
     fireEvent.click(mobileToggle)
     expect(mobileToggle).toHaveAttribute('aria-expanded', 'true')
 
-    const sidebar = document.querySelector('aside.sidebar')
-    expect(sidebar).toHaveClass('open')
+    expect(screen.getByRole('dialog', { name: 'Главное меню' })).toBeVisible()
+    expect(screen.getByRole('complementary', { name: 'Основная навигация' })).toHaveClass('open')
   })
 
-  it('closes mobile sidebar when overlay clicked', () => {
-    render(
-      <BrowserRouter>
-        <Layout />
-      </BrowserRouter>
-    )
+  it('closes the mobile menu with its close button', () => {
+    renderLayout(true)
 
     const mobileToggle = screen.getByLabelText('Открыть меню')
     fireEvent.click(mobileToggle)
 
-    const overlay = document.querySelector('div[aria-hidden="true"]')
-    expect(overlay).toBeInTheDocument()
-
-    fireEvent.click(overlay!)
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть меню' }))
     expect(mobileToggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('dialog', { name: 'Главное меню' })).not.toBeInTheDocument()
   })
 })

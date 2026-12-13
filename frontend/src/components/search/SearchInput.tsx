@@ -1,30 +1,15 @@
-import { useState } from 'react'
+import type { InputHTMLAttributes } from 'react'
+import { clsx } from 'clsx'
 import { Search } from 'lucide-react'
+import { Input } from '../ui/Input'
 
-/**
- * Доверхний поиск по приложению. Пока что локальный заглушка-компонент,
- * который можно легко подключить к реальному поисковому API.
- */
-export function SearchInput() {
-  const [query, setQuery] = useState('')
-
+export function SearchInput({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return (
-    <div className="flex-1 max-w-md">
-      <div className="relative">
-        <Search
-          className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted"
-          strokeWidth={2}
-          aria-hidden="true"
-        />
-        <input
-          type="search"
-          placeholder="Поиск продуктов, блюд, партий..."
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          className="input pl-9 pr-4 py-2 text-sm w-full"
-          aria-label="Поиск"
-        />
-      </div>
-    </div>
+    <Input
+      {...props}
+      type="search"
+      className={clsx('text-ellipsis', className)}
+      leftIcon={<Search className="w-4 h-4" aria-hidden="true" />}
+    />
   )
 }

@@ -2,6 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
+  testMatch: ['**/*.spec.ts', '**/*.e2e.ts'],
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 1,
@@ -14,6 +15,7 @@ export default defineConfig({
     video: 'retain-on-failure',
     navigationTimeout: 60000,
     actionTimeout: 30000,
+    launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
   },
   projects: [
     {
@@ -22,6 +24,7 @@ export default defineConfig({
     },
     {
       name: 'mobile-chrome',
+      testIgnore: '**/responsive.e2e.ts', // This suite tests its own desktop and mobile viewport sizes.
       use: { ...devices['Pixel 5'] },
     },
   ],

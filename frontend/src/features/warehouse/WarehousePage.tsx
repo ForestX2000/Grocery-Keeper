@@ -4,13 +4,14 @@ import { api } from '../../api/client'
 import { Card, CardHeader, CardTitle, CardBody } from '../../components/ui/Card'
 import { Table, Thead, Tbody, Tr, Th, Td } from '../../components/ui/Table'
 import { Button } from '../../components/ui/Button'
-import { Input, Textarea } from '../../components/ui/Input'
-import { Select } from '../../components/ui/Input'
+import { Input, Select, Textarea } from '../../components/ui/Input'
+import { SearchInput } from '../../components/search/SearchInput'
 import { Badge } from '../../components/ui/Badge'
 import { Modal, ConfirmModal } from '../../components/ui/Modal'
 import { formatWeight, formatCurrency } from '../../utils/format'
 import { formatExpiryBadge } from '../../utils/date'
-import { Plus, Search, Edit, Archive } from 'lucide-react'
+import { useAuthStore } from '../../store/authStore'
+import { Plus, Edit, Archive } from 'lucide-react'
 
 interface Product {
   id: number
@@ -43,12 +44,22 @@ export function WarehousePage() {
   const [categoryFilter, setCategoryFilter] = useState('')
   const [lowStockOnly, setLowStockOnly] = useState(false)
   const [showBatchModal, setShowBatchModal] = useState(false)
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
+  const canEdit = useAuthStore(state => state.user?.role === 'admin' || state.user?.role === 'manager')
+  const openBatchForm = (product: Product | null = null) => {
+    setSelectedProduct(product)
+    setEditingBatch(null)
+    setShowBatchModal(true)
+  }
   const [editingBatch, setEditingBatch] = useState<Batch | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<Batch | null>(null)
 
-  const { data: products } = useQuery({
+  const { data: products, isPending, isError } = useQuery({
     queryKey: ['products', search, categoryFilter, lowStockOnly],
-    queryFn: () => api.get<Product[]>('/products', { params: { search, category_id: categoryFilter, low_stock: lowStockOnly } }).then(r => r.data),
+    queryFn: ({ signal }) => api.get<Product[]>('/products', {
+      params: { search: search.trim(), category_id: categoryFilter || undefined, low_stock: lowStockOnly },
+      signal,
+    }).then(r => r.data),
   })
 
   const { data: categories } = useQuery({
@@ -61,11 +72,16 @@ export function WarehousePage() {
     queryFn: () => api.get<Batch[]>('/batches', { params: { limit: 1000 } }).then(r => r.data),
   })
 
+  const refreshInventory = () => {
+    for (const key of ['batches', 'products', 'dishes', 'stock-levels', 'expiring-batches', 'recent-movements', 'search']) {
+      void queryClient.invalidateQueries({ queryKey: [key] })
+    }
+  }
+
   const createBatchMutation = useMutation({
     mutationFn: (data: any) => api.post('/batches', data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['batches'] })
-      queryClient.invalidateQueries({ queryKey: ['products'] })
+      refreshInventory()
       setShowBatchModal(false)
     },
   })
@@ -73,8 +89,7 @@ export function WarehousePage() {
   const updateBatchMutation = useMutation({
     mutationFn: ({ id, data }: { id: number; data: any }) => api.patch(`/batches/${id}`, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['batches'] })
-      queryClient.invalidateQueries({ queryKey: ['products'] })
+      refreshInventory()
       setEditingBatch(null)
     },
   })
@@ -82,8 +97,7 @@ export function WarehousePage() {
   const archiveBatchMutation = useMutation({
     mutationFn: (id: number) => api.post(`/batches/${id}/archive`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['batches'] })
-      queryClient.invalidateQueries({ queryKey: ['products'] })
+      refreshInventory()
     },
   })
 
@@ -96,45 +110,41 @@ export function WarehousePage() {
   }
 
   const getProductBatches = (productId: number) => {
-    return batches?.filter(b => b.product.id === productId) || []
+    return batches?.filter(b => b.product?.id === productId) || []
   }
 
   return (
     <>
       <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="page-heading">
         <div>
           <h1 className="page-title">Склад</h1>
           <p className="page-subtitle">Управление продуктами, партиями и остатками</p>
         </div>
-        <Button variant="primary" onClick={() => { setEditingBatch(null); setShowBatchModal(true); }} leftIcon={<Plus className="w-4 h-4" />}>
+        <Button variant="primary" onClick={() => openBatchForm()} leftIcon={<Plus className="w-4 h-4" />}>
           Приёмка партии
         </Button>
       </div>
 
       {/* Filters */}
       <Card className="p-4">
-        <div className="flex flex-col sm:flex-row gap-4">
-          <div className="flex items-center w-full border-b-2 border-border focus-within:border-primary transition-colors flex-1 max-w-md">
-            <input
-              type="search"
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="min-w-0 grow basis-80 sm:max-w-md">
+            <SearchInput
               placeholder="Поиск по названию или SKU..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="input flex-1 pr-4 py-2 text-sm w-full"
               aria-label="Поиск по названию или SKU"
             />
-            <button type="submit" className="text-text-muted hover:text-primary p-2">
-              <Search className="w-4 h-4" />
-            </button>
           </div>
-          <Select
-            placeholder="Категория"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            options={[{ value: '', label: 'Все категории' }, ...(categories?.map((c: any) => ({ value: String(c.id), label: c.name })) || [])]}
-            className="w-48"
-          />
+          <div className="w-full sm:w-48">
+            <Select
+              aria-label="Категория"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              options={[{ value: '', label: 'Все категории' }, ...(categories?.map((c: any) => ({ value: String(c.id), label: c.name })) || [])]}
+            />
+          </div>
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
@@ -173,24 +183,24 @@ export function WarehousePage() {
             <Tbody>
               {products?.map((product) => (
                 <Tr key={product.id}>
-                  <Td className="font-mono font-medium text-sm">{product.sku}</Td>
-                  <Td className="font-medium">{product.name}</Td>
-                  <Td className="text-text-muted">{product.category?.name || '—'}</Td>
-                  <Td>{product.unit}</Td>
-                  <Td className="text-right font-mono font-medium">
+                  <Td data-label="SKU" className="font-mono font-medium text-sm">{product.sku}</Td>
+                  <Td data-label="Название" className="font-medium">{product.name}</Td>
+                  <Td data-label="Категория" className="text-text-muted">{product.category?.name || '—'}</Td>
+                  <Td data-label="Ед. изм.">{product.unit}</Td>
+                  <Td data-label="Остаток" className="text-right font-mono font-medium">
                     {formatWeight(product.total_stock, product.unit)}
                   </Td>
-                  <Td className="text-right font-mono text-text-muted">
+                  <Td data-label="Мин. уровень" className="text-right font-mono text-text-muted">
                     {formatWeight(product.min_stock_level, product.unit)}
                   </Td>
-                  <Td>
+                  <Td data-label="Статус">
                     <Badge variant={product.is_low_stock ? 'error' : 'success'}>
                       {product.is_low_stock ? 'Низкий' : 'Норма'}
                     </Badge>
                   </Td>
-                  <Td className="text-text-muted">{product.batches_count}</Td>
-                  <Td>
-                    <Button variant="ghost" size="sm" onClick={() => { setEditingBatch(null); setShowBatchModal(true); }}>
+                  <Td data-label="Партий" className="text-text-muted">{product.batches_count}</Td>
+                  <Td data-label="Действия">
+                    <Button variant="ghost" size="sm" aria-label="Добавить партию" onClick={() => openBatchForm(product)}>
                       <Plus className="w-4 h-4" />
                     </Button>
                   </Td>
@@ -198,7 +208,9 @@ export function WarehousePage() {
               ))}
               {(!products || products.length === 0) && (
                 <Tr>
-                  <Td colSpan={9} className="text-center text-text-muted py-8">Продукты не найдены</Td>
+                  <Td colSpan={9} className="text-center text-text-muted py-8">
+                    {isPending ? 'Загрузка…' : isError ? 'Не удалось загрузить продукты' : 'Продукты не найдены'}
+                  </Td>
                 </Tr>
               )}
             </Tbody>
@@ -214,7 +226,7 @@ export function WarehousePage() {
         return (
           <Card key={product.id} className="mt-4">
             <CardHeader>
-              <CardTitle className="flex items-center gap-3">
+              <CardTitle className="flex w-full flex-wrap items-center gap-3">
                 <span className="font-mono text-sm text-text-muted">{product.sku}</span>
                 {product.name}
                 <Badge variant="outline" className="ml-auto">{productBatches.length} партий</Badge>
@@ -242,31 +254,31 @@ export function WarehousePage() {
                       const { label, variant } = formatExpiryBadge(batch.expires_at)
                       return (
                         <Tr key={batch.id}>
-                          <Td className="font-mono font-medium text-sm">{batch.batch_number}</Td>
-                          <Td>{new Date(batch.produced_at).toLocaleDateString('ru-RU')}</Td>
-                          <Td>
+                          <Td data-label="Номер партии" className="font-mono font-medium text-sm">{batch.batch_number}</Td>
+                          <Td data-label="Производство">{new Date(batch.produced_at).toLocaleDateString('ru-RU')}</Td>
+                          <Td data-label="Срок годности">
                             <Badge variant={variant === 'expired' || variant === 'today' ? 'error' : variant === 'soon' ? 'warning' : 'outline'}>
                               {new Date(batch.expires_at).toLocaleDateString('ru-RU')}
                               <span className="ml-1">{label}</span>
                             </Badge>
                           </Td>
-                          <Td className="text-right font-mono">{formatWeight(batch.quantity_received, batch.product.unit)}</Td>
-                          <Td className="text-right font-mono font-medium">
+                          <Td data-label="Получено" className="text-right font-mono">{formatWeight(batch.quantity_received, batch.product.unit)}</Td>
+                          <Td data-label="Остаток" className="text-right font-mono font-medium">
                             {formatWeight(batch.quantity_remaining, batch.product.unit)}
                           </Td>
-                          <Td className="text-right font-mono">{formatCurrency(batch.unit_cost)}/{batch.product.unit}</Td>
-                          <Td className="text-text-muted">{batch.supplier || '—'}</Td>
-                          <Td>
+                          <Td data-label="Себестоимость" className="text-right font-mono">{formatCurrency(batch.unit_cost)}/{batch.product.unit}</Td>
+                          <Td data-label="Поставщик" className="text-text-muted">{batch.supplier || '—'}</Td>
+                          <Td data-label="Статус">
                             <Badge variant={batch.is_archived ? 'outline' : batch.quantity_remaining <= 0 ? 'error' : 'success'}>
                               {batch.is_archived ? 'Архив' : batch.quantity_remaining <= 0 ? 'Пусто' : 'Активна'}
                             </Badge>
                           </Td>
-                          <Td>
+                          <Td data-label="Действия">
                             <div className="flex items-center gap-1">
-                              <Button variant="ghost" size="sm" onClick={() => setEditingBatch(batch)} title="Редактировать">
+                              {canEdit && <Button variant="ghost" size="sm" onClick={() => setEditingBatch(batch)} title="Редактировать">
                                 <Edit className="w-3.5 h-3.5" strokeWidth={2.5} />
-                              </Button>
-                              {batch.quantity_remaining > 0 && !batch.is_archived && (
+                              </Button>}
+                              {canEdit && batch.quantity_remaining === 0 && !batch.is_archived && (
                                 <Button variant="ghost" size="sm" onClick={() => setDeleteConfirm(batch)} title="Архивировать">
                                   <Archive className="w-3.5 h-3.5" strokeWidth={2.5} />
                                 </Button>
@@ -288,6 +300,7 @@ export function WarehousePage() {
     <Modal isOpen={showBatchModal || !!editingBatch} onClose={() => { setShowBatchModal(false); setEditingBatch(null); }} title={editingBatch ? 'Редактировать партию' : 'Новая партия'} size="lg">
       <BatchForm
         initialData={editingBatch}
+        selectedProduct={selectedProduct}
         onSubmit={handleSubmitBatch}
         onClose={() => { setShowBatchModal(false); setEditingBatch(null); }}
         submitting={createBatchMutation.isPending || updateBatchMutation.isPending}
@@ -309,9 +322,19 @@ export function WarehousePage() {
   )
 }
 
-function BatchForm({ initialData, onSubmit, onClose, submitting }: any) {
+function BatchForm({ initialData, selectedProduct, onSubmit, onClose, submitting }: any) {
+  const { data: options } = useQuery({
+    queryKey: ['products', 'batch-options'],
+    queryFn: ({ signal }) => api.get<Product[]>('/products', { params: { is_active: true, limit: 1000 }, signal }).then(r => r.data),
+    enabled: !initialData,
+  })
+  let products: Product[] = initialData ? [initialData.product] : options ?? []
+  if (!initialData && selectedProduct && !products.some(item => item.id === selectedProduct.id)) {
+    // Preserve the selected row even if it is outside the first page of options.
+    products = [selectedProduct, ...products]
+  }
   const [formData, setFormData] = useState({
-    product_id: initialData?.product?.id || '',
+    product_id: initialData?.product?.id ?? selectedProduct?.id ?? '',
     batch_number: initialData?.batch_number || '',
     quantity_received: initialData?.quantity_received || '',
     unit_cost: initialData?.unit_cost || 0,
@@ -337,15 +360,18 @@ function BatchForm({ initialData, onSubmit, onClose, submitting }: any) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <Input
+      <Select
         label="Продукт *"
         value={formData.product_id}
-        onChange={(e) => handleChange('product_id', e.target.value)}
-        // In real app, this would be a Select with product search
+        placeholder="Выберите продукт"
+        options={products.map(product => ({ value: String(product.id), label: product.name + ' · ' + product.sku }))}
+        onChange={event => handleChange('product_id', event.target.value)}
+        disabled={!!initialData}
+        required
       />
       <div className="grid grid-2 gap-4">
         <Input label="Номер партии *" value={formData.batch_number} onChange={(e) => handleChange('batch_number', e.target.value)} required />
-        <Input label="Количество *" type="number" step="0.001" value={formData.quantity_received} onChange={(e) => handleChange('quantity_received', e.target.value)} required />
+        <Input label="Количество *" type="number" step="0.001" min="0.001" disabled={!!initialData} value={formData.quantity_received} onChange={(e) => handleChange('quantity_received', e.target.value)} required />
       </div>
       <div className="grid grid-2 gap-4">
         <Input label="Себестоимость" type="number" step="0.01" value={formData.unit_cost} onChange={(e) => handleChange('unit_cost', e.target.value)} />

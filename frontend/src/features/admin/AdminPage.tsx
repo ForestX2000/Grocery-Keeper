@@ -4,13 +4,13 @@ import { api } from '../../api/client'
 import { Card, CardBody } from '../../components/ui/Card'
 import { Table, Thead, Tbody, Tr, Th, Td } from '../../components/ui/Table'
 import { Button } from '../../components/ui/Button'
-import { Input } from '../../components/ui/Input'
-import { Select } from '../../components/ui/Input'
+import { Input, Select } from '../../components/ui/Input'
+import { SearchInput } from '../../components/search/SearchInput'
 import { Badge } from '../../components/ui/Badge'
 import { Modal } from '../../components/ui/Modal'
 import { formatDate } from '../../utils/date'
 import toast from 'react-hot-toast'
-import { Plus, Edit, Trash2, Search } from 'lucide-react'
+import { Plus, Edit, Trash2 } from 'lucide-react'
 
 interface User {
   id: number
@@ -44,9 +44,9 @@ export function AdminPage() {
   const [showUserModal, setShowUserModal] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
 
-  const { data: users } = useQuery({
+  const { data: users, isPending, isError } = useQuery({
     queryKey: ['users', search, roleFilter],
-    queryFn: () => api.get<User[]>('/users', { params: { search, role: roleFilter } }).then(r => r.data),
+    queryFn: ({ signal }) => api.get<User[]>('/users', { params: { search: search.trim(), role: roleFilter || undefined }, signal }).then(r => r.data),
   })
 
   const createUserMutation = useMutation({
@@ -62,6 +62,7 @@ export function AdminPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] })
       setEditingUser(null)
+      setShowUserModal(false)
     },
   })
 
@@ -74,7 +75,7 @@ export function AdminPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="page-heading">
         <div>
           <h1 className="page-title">Администрирование</h1>
           <p className="page-subtitle">Управление пользователями и правами доступа</p>
@@ -85,27 +86,23 @@ export function AdminPage() {
       </div>
 
       <Card className="p-4">
-        <div className="flex flex-col sm:flex-row gap-4">
-          <div className="flex items-center w-full border-b-2 border-border focus-within:border-primary transition-colors flex-1">
-            <input
-              type="search"
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="min-w-0 grow basis-80">
+            <SearchInput
               placeholder="Поиск по email или имени..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="input flex-1 pr-4 py-2 text-sm w-full"
               aria-label="Поиск по email или имени"
             />
-            <button type="submit" className="text-text-muted hover:text-primary p-2">
-              <Search className="w-4 h-4" />
-            </button>
           </div>
-          <Select
-            placeholder="Роль"
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            options={[{ value: '', label: 'Все роли' }, ...ROLE_OPTIONS]}
-            className="w-48"
-          />
+          <div className="w-full sm:w-48">
+            <Select
+              aria-label="Роль"
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              options={[{ value: '', label: 'Все роли' }, ...ROLE_OPTIONS]}
+            />
+          </div>
         </div>
       </Card>
 
@@ -126,28 +123,28 @@ export function AdminPage() {
             <Tbody>
               {users?.map(user => (
                 <Tr key={user.id}>
-                  <Td>
+                  <Td data-label="Пользователь">
                     <div>
                       <p className="font-medium">{user.full_name}</p>
                       <p className="text-xs text-text-muted font-mono">ID: {user.id}</p>
                     </div>
                   </Td>
-                  <Td>{user.email}</Td>
-                  <Td>
+                  <Td data-label="Email">{user.email}</Td>
+                  <Td data-label="Роль">
                     <Badge variant={user.role === 'admin' ? 'primary' : user.role === 'manager' ? 'accent' : 'outline'}>
                       {ROLE_LABELS[user.role as keyof typeof ROLE_LABELS]}
                     </Badge>
                   </Td>
-                  <Td>
+                  <Td data-label="Статус">
                     <Badge variant={user.is_active ? 'success' : 'error'}>
                       {user.is_active ? 'Активен' : 'Заблокирован'}
                     </Badge>
                   </Td>
-                  <Td className="text-text-muted font-mono text-sm">
+                  <Td data-label="Последний вход" className="text-text-muted font-mono text-sm">
                     {user.last_login ? formatDate(user.last_login, 'dd.MM.yyyy HH:mm') : 'Никогда'}
                   </Td>
-                  <Td className="text-text-muted font-mono text-sm">{formatDate(user.created_at, 'dd.MM.yyyy')}</Td>
-                  <Td>
+                  <Td data-label="Создан" className="text-text-muted font-mono text-sm">{formatDate(user.created_at, 'dd.MM.yyyy')}</Td>
+                  <Td data-label="Действия">
                     <div className="flex items-center gap-1">
                       <Button variant="ghost" size="sm" onClick={() => { setEditingUser(user); setShowUserModal(true); }} title="Редактировать">
                         <Edit className="w-3.5 h-3.5" />
@@ -163,7 +160,9 @@ export function AdminPage() {
               ))}
               {(!users || users.length === 0) && (
                 <Tr>
-                  <Td colSpan={7} className="text-center text-text-muted py-8">Пользователи не найдены</Td>
+                  <Td colSpan={7} className="text-center text-text-muted py-8">
+                    {isPending ? 'Загрузка…' : isError ? 'Не удалось загрузить пользователей' : 'Пользователи не найдены'}
+                  </Td>
                 </Tr>
               )}
             </Tbody>

@@ -137,7 +137,7 @@ export function SettingsPage() {
 
   return (
     <div className="max-w-4xl space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="page-heading">
         <div>
           <h1 className="page-title">Настройки</h1>
           <p className="page-subtitle">Персонализация, уведомления и данные</p>
@@ -145,7 +145,7 @@ export function SettingsPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b-2 border-border mb-6">
+      <div className="page-tabs">
         {[
           { id: 'profile', label: 'Профиль', icon: User },
           { id: 'notifications', label: 'Уведомления', icon: Bell },
@@ -154,6 +154,7 @@ export function SettingsPage() {
         ].map(tab => (
           <button
             key={tab.id}
+            aria-pressed={activeTab === tab.id}
             onClick={() => setActiveTab(tab.id as any)}
             className={clsx(
               'px-6 py-3 font-ui font-bold text-sm uppercase border-b-3 -mb-px transition-colors flex items-center gap-2',
@@ -177,7 +178,7 @@ export function SettingsPage() {
           <CardBody>
             <form onSubmit={handleProfileSubmit} className="space-y-4 max-w-md">
               <div className="flex items-center gap-4">
-                <div className="w-16 h-16 bg-primary flex items-center justify-center">
+                <div className="hidden sm:flex shrink-0 w-16 h-16 bg-primary items-center justify-center">
                   <User className="w-8 h-8 text-white" strokeWidth={3} />
                 </div>
                 <div>

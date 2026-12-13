@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Eye, EyeOff } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -24,10 +25,7 @@ export function LoginPage() {
     formState: { errors },
   } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
-    defaultValues: {
-      email: 'admin@example.com',
-      password: 'ChangeMe123!',
-    },
+    defaultValues: { email: '', password: '' },
   })
 
   const onSubmit = async (data: LoginForm) => {
@@ -50,7 +48,7 @@ export function LoginPage() {
               <path d="m7.5 4.27 9 5.15"></path>
             </svg>
           </div>
-          <h1 className="font-display font-extrabold text-4xl text-primary mb-2">
+          <h1 className="login-title">
             Grocery Keeper
           </h1>
           <p className="text-text-secondary">Система управления складом ресторана</p>
@@ -72,7 +70,7 @@ export function LoginPage() {
                 {...register('email')}
                 label="Email"
                 type="email"
-                placeholder="admin@example.com"
+                placeholder="name@example.com"
                 error={errors.email?.message}
                 autoComplete="email"
                 disabled={isLoading}
@@ -93,17 +91,7 @@ export function LoginPage() {
                     onClick={() => setShowPassword(!showPassword)}
                     aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
                   >
-                    {showPassword ? (
-                      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-7-7-7-7h.41A10.07 10.07 0 0 1 5 15c0-1.1.09-2.16.29-3.14l-1.25-1.25A3.45 3.45 0 0 1 5 9c0-2.08 1.43-3.84 3.3-4.39l-1.25-1.25A10.07 10.07 0 0 1 12 2c7 0 7 7 7 7h-.41A10.07 10.07 0 0 1 19 10c0 1.1-.09 2.16-.29 3.14l1.25 1.25A3.45 3.45 0 0 1 19 15c0 2.08-1.43 3.84-3.3 4.39l1.25 1.25z"></path>
-                        <line x1="1" y1="1" x2="23" y2="23"></line>
-                      </svg>
-                    ) : (
-                      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11-8-11-8z"></path>
-                        <circle cx="12" cy="12" r="3"></circle>
-                      </svg>
-                    )}
+                    {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
                   </button>
                 }
               />
@@ -112,12 +100,6 @@ export function LoginPage() {
                 Войти
               </Button>
             </form>
-
-            <div className="mt-6 p-3 bg-bg-tertiary border border-border-light text-xs text-text-muted">
-              <p className="font-bold mb-1">Демо доступ:</p>
-              <p>Email: admin@example.com</p>
-              <p>Пароль: ChangeMe123!</p>
-            </div>
           </CardBody>
         </Card>
 

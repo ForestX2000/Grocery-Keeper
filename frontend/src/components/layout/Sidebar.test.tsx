@@ -74,7 +74,7 @@ describe('Sidebar', () => {
 
     expect(screen.getByText('Дашборд')).toBeInTheDocument()
     expect(screen.getByText('Кухня')).toBeInTheDocument()
-    expect(screen.getByText('Настройки')).toBeInTheDocument()
+    expect(screen.queryByText('Настройки')).not.toBeInTheDocument()
     expect(screen.queryByText('Склад')).not.toBeInTheDocument()
     expect(screen.queryByText('Рецепты')).not.toBeInTheDocument()
     expect(screen.queryByText('Отчёты')).not.toBeInTheDocument()

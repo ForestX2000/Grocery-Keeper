@@ -1,21 +1,77 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from hashlib import sha256
+
+from fastapi import APIRouter, Depends, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, or_, delete
+from sqlalchemy import select, or_
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
 from app.core.exceptions import NotFoundError, ConflictError
 from app.models.dish import Dish, RecipeItem
 from app.models.product import Product
+from app.models.stop_list import StopListEntry
 from app.schemas.dish import (
     DishCreate, DishUpdate, DishRead, DishWithRecipe,
     RecipeItemCreate, RecipeItemUpdate, RecipeItemRead,
 )
 from app.api.deps import get_current_user, require_roles
 from app.models.user import RoleEnum
-from app.services.stock_service import calc_dish_availability
+from app.services.stock_service import get_dish_availability
 
 router = APIRouter(prefix="/dishes", tags=["Dishes"])
+
+
+async def _lock_dish(db: AsyncSession, dish_id: int) -> Dish:
+    # Serialize both single-ingredient edits and whole-recipe saves.
+    dish = await db.get(Dish, dish_id, with_for_update=True)
+    if not dish:
+        raise NotFoundError("Dish", dish_id)
+    return dish
+
+
+def _recipe_revision(items: list[RecipeItem]) -> str:
+    # Dish.updated_at has second precision and doesn't change on ingredient edits.
+    rows = (RecipeItemRead.model_validate(i).model_dump_json() for i in sorted(items, key=lambda i: i.id))
+    return sha256("\n".join(rows).encode()).hexdigest()
+
+
+def _stock_unit(product: Product, unit: str | None) -> str:
+    aliases = {"kg": "кг", "g": "г", "l": "л", "ml": "мл", "pcs": "шт"}
+
+    def normalized(value: str) -> str:
+        value = value.strip().lower()
+        return aliases.get(value, value)
+
+    if unit and normalized(unit) != normalized(product.unit):
+        raise ValueError(f"Укажите количество для «{product.name}» в {product.unit}")
+    return product.unit
+
+
+async def _save_recipe(db: AsyncSession, dish_id: int, items: list[RecipeItemCreate],
+                       expected_revision: str | None = None):
+    current = list(await db.scalars(select(RecipeItem).where(RecipeItem.dish_id == dish_id)))
+    if expected_revision is not None and _recipe_revision(current) != expected_revision:
+        raise ConflictError("Рецепт уже изменён. Откройте его заново и проверьте состав.")
+
+    ids = {i.product_id for i in items}
+    if len(ids) != len(items):
+        raise ConflictError("Один продукт нельзя добавить в рецепт дважды")
+    products = {p.id: p for p in await db.scalars(select(Product).where(Product.id.in_(ids)))}
+    remaining = {i.product_id: i for i in current}
+    for data in items:
+        product = products.get(data.product_id)
+        if not product:
+            raise NotFoundError("Product", data.product_id)
+        row = remaining.pop(data.product_id, None)
+        if row is None:
+            row = RecipeItem(dish_id=dish_id, product_id=data.product_id)
+            db.add(row)
+        row.unit = _stock_unit(product, data.unit)
+        row.quantity_per_portion = data.quantity_per_portion
+        row.sort_order = data.sort_order
+        row.notes = data.notes
+    for row in remaining.values():
+        await db.delete(row)
 
 
 @router.post("", response_model=DishRead, status_code=status.HTTP_201_CREATED)
@@ -26,7 +82,7 @@ async def create_dish(
 ):
     existing = await db.execute(select(Dish).where(Dish.code == dish_data.code))
     if existing.scalar_one_or_none():
-        raise ConflictError("Dish code already exists")
+        raise ConflictError("Блюдо с таким кодом уже есть")
 
     recipe_data = dish_data.recipe or []
     dish_dict = dish_data.model_dump(exclude={"recipe"})
@@ -35,19 +91,34 @@ async def create_dish(
     db.add(dish)
     await db.flush()
 
-    for item_data in recipe_data:
-        product = await db.execute(select(Product).where(Product.id == item_data.product_id))
-        if not product.scalar_one_or_none():
-            raise NotFoundError("Product", item_data.product_id)
-        recipe_item = RecipeItem(dish_id=dish.id, **item_data.model_dump())
-        db.add(recipe_item)
+    if recipe_data:
+        await _save_recipe(db, dish.id, recipe_data)
 
     await db.commit()
     await db.refresh(dish)
     return dish
 
 
-@router.get("", response_model=list[DishRead])
+def _with_recipe(dish: Dish, portions: int) -> DishWithRecipe:
+    details = DishWithRecipe.model_validate(dish)
+    details.recipe_revision = _recipe_revision(dish.recipe_items)
+    details.recipe_items.sort(key=lambda i: (i.sort_order, i.id))
+    details.recipe = details.recipe_items
+    details.available_portions = portions
+    details.is_in_stop_list = bool(dish.stop_list_entries)
+    if dish.stop_list_entries:
+        details.stop_list_reason = dish.stop_list_entries[0].reason
+    return details
+
+
+def _detail_options():
+    return (
+        selectinload(Dish.recipe_items).selectinload(RecipeItem.product),
+        selectinload(Dish.stop_list_entries.and_(StopListEntry.resolved_at.is_(None))),
+    )
+
+
+@router.get("", response_model=list[DishWithRecipe | DishRead])
 async def list_dishes(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
@@ -55,10 +126,13 @@ async def list_dishes(
     is_active: bool | None = None,
     search: str | None = None,
     available_only: bool = False,
+    include_details: bool = False,
     db: AsyncSession = Depends(get_db),
     current_user = Depends(get_current_user),
 ):
     query = select(Dish)
+    if include_details:
+        query = query.options(*_detail_options())
     if category:
         query = query.where(Dish.category == category)
     if is_active is not None:
@@ -75,15 +149,14 @@ async def list_dishes(
     result = await db.execute(query)
     dishes = result.scalars().all()
 
+    portions = {}
+    if include_details or available_only:
+        portions = await get_dish_availability(db, [dish.id for dish in dishes])
     if available_only:
-        available_dishes = []
-        for dish in dishes:
-            available = await calc_dish_availability(db, dish.id)
-            if available > 0:
-                available_dishes.append(dish)
-        return available_dishes
-
-    return dishes
+        dishes = [dish for dish in dishes if portions.get(dish.id, 0) > 0]
+    if not include_details:
+        return [DishRead.model_validate(dish) for dish in dishes]
+    return [_with_recipe(dish, portions.get(dish.id, 0)) for dish in dishes]
 
 
 @router.get("/categories/list", response_model=list[str])
@@ -105,37 +178,15 @@ async def get_dish(
 ):
     result = await db.execute(
         select(Dish)
-        .options(selectinload(Dish.recipe_items).selectinload(RecipeItem.product))
+        .options(*_detail_options())
         .where(Dish.id == dish_id)
     )
     dish = result.scalar_one_or_none()
     if not dish:
         raise NotFoundError("Dish", dish_id)
 
-    available = await calc_dish_availability(db, dish_id)
-
-    # Check stop list
-    from app.models.stop_list import StopListEntry
-    stop_entry = await db.execute(
-        select(StopListEntry)
-        .where(StopListEntry.dish_id == dish_id, StopListEntry.resolved_at.is_(None))
-    )
-    stop_entry = stop_entry.scalar_one_or_none()
-
-    recipe_with_products = []
-    for item in dish.recipe_items:
-        recipe_with_products.append(RecipeItemRead(
-            **item.__dict__,
-            product=item.product,
-        ))
-
-    return DishWithRecipe(
-        **dish.__dict__,
-        recipe=recipe_with_products,
-        available_portions=available,
-        is_in_stop_list=stop_entry is not None,
-        stop_list_reason=stop_entry.reason if stop_entry else None,
-    )
+    portions = await get_dish_availability(db, [dish_id])
+    return _with_recipe(dish, portions.get(dish_id, 0))
 
 
 @router.patch("/{dish_id}", response_model=DishRead)
@@ -145,34 +196,20 @@ async def update_dish(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(require_roles([RoleEnum.ADMIN, RoleEnum.MANAGER])),
 ):
-    result = await db.execute(select(Dish).where(Dish.id == dish_id))
-    dish = result.scalar_one_or_none()
-    if not dish:
-        raise NotFoundError("Dish", dish_id)
-
-    update_data = dish_data.model_dump(exclude_unset=True, exclude={"recipe"})
+    dish = await _lock_dish(db, dish_id)
+    update_data = dish_data.model_dump(exclude_unset=True, exclude={"recipe", "expected_recipe_revision"})
     if "code" in update_data:
         existing = await db.execute(
             select(Dish).where(Dish.code == update_data["code"], Dish.id != dish_id)
         )
         if existing.scalar_one_or_none():
-            raise ConflictError("Dish code already exists")
+            raise ConflictError("Блюдо с таким кодом уже есть")
 
     for field, value in update_data.items():
         setattr(dish, field, value)
 
     if dish_data.recipe is not None:
-        # Delete existing recipe items
-        await db.execute(
-            delete(RecipeItem).where(RecipeItem.dish_id == dish_id)
-        )
-        # Add new recipe items
-        for item_data in dish_data.recipe:
-            product = await db.execute(select(Product).where(Product.id == item_data.product_id))
-            if not product.scalar_one_or_none():
-                raise NotFoundError("Product", item_data.product_id)
-            recipe_item = RecipeItem(dish_id=dish.id, **item_data.model_dump())
-            db.add(recipe_item)
+        await _save_recipe(db, dish_id, dish_data.recipe, dish_data.expected_recipe_revision)
 
     await db.commit()
     await db.refresh(dish)
@@ -201,21 +238,19 @@ async def add_recipe_item(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(require_roles([RoleEnum.ADMIN, RoleEnum.MANAGER])),
 ):
-    dish = await db.execute(select(Dish).where(Dish.id == dish_id))
-    if not dish.scalar_one_or_none():
-        raise NotFoundError("Dish", dish_id)
-
-    product = await db.execute(select(Product).where(Product.id == item_data.product_id))
-    if not product.scalar_one_or_none():
+    await _lock_dish(db, dish_id)
+    product = await db.get(Product, item_data.product_id)
+    if not product:
         raise NotFoundError("Product", item_data.product_id)
 
     existing = await db.execute(
         select(RecipeItem).where(RecipeItem.dish_id == dish_id, RecipeItem.product_id == item_data.product_id)
     )
     if existing.scalar_one_or_none():
-        raise ConflictError("Product already in recipe")
+        raise ConflictError("Этот продукт уже есть в рецепте")
 
-    recipe_item = RecipeItem(dish_id=dish_id, **item_data.model_dump())
+    recipe_item = RecipeItem(dish_id=dish_id, **item_data.model_dump(exclude={"unit"}),
+                             unit=_stock_unit(product, item_data.unit))
     db.add(recipe_item)
     await db.commit()
     await db.refresh(recipe_item)
@@ -230,6 +265,7 @@ async def update_recipe_item(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(require_roles([RoleEnum.ADMIN, RoleEnum.MANAGER])),
 ):
+    await _lock_dish(db, dish_id)
     result = await db.execute(
         select(RecipeItem).where(RecipeItem.id == item_id, RecipeItem.dish_id == dish_id)
     )
@@ -237,7 +273,18 @@ async def update_recipe_item(
     if not item:
         raise NotFoundError("Recipe item", item_id)
 
-    for field, value in item_data.model_dump(exclude_unset=True).items():
+    if item_data.product_id is not None or "unit" in item_data.model_fields_set:
+        product_id = item_data.product_id if item_data.product_id is not None else item.product_id
+        product = await db.get(Product, product_id)
+        if not product:
+            raise NotFoundError("Product", product_id)
+        if product_id != item.product_id and await db.scalar(
+            select(RecipeItem.id).where(RecipeItem.dish_id == dish_id, RecipeItem.product_id == product_id)
+        ):
+            raise ConflictError("Этот продукт уже есть в рецепте")
+        item.unit = _stock_unit(product, item_data.unit)
+
+    for field, value in item_data.model_dump(exclude_unset=True, exclude={"unit"}).items():
         setattr(item, field, value)
 
     await db.commit()
@@ -252,6 +299,7 @@ async def delete_recipe_item(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(require_roles([RoleEnum.ADMIN, RoleEnum.MANAGER])),
 ):
+    await _lock_dish(db, dish_id)
     result = await db.execute(
         select(RecipeItem).where(RecipeItem.id == item_id, RecipeItem.dish_id == dish_id)
     )

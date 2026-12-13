@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import { Card, CardHeader, CardTitle, CardBody, StatValue, StatLabel } from '../../components/ui/Card'
@@ -83,55 +83,38 @@ export function ReportsPage() {
   const [activeTab, setActiveTab] = useState<'summary' | 'dishes' | 'waste' | 'turnover' | 'stock'>('summary')
   const [exportFormat, setExportFormat] = useState<'json' | 'csv' | 'excel'>('json')
 
-  const dateRange = useMemo(() => {
-    const now = new Date()
-    const from = new Date(now)
-    switch (range) {
-      case '7d': from.setDate(now.getDate() - 7); break
-      case '30d': from.setDate(now.getDate() - 30); break
-      case '90d': from.setDate(now.getDate() - 90); break
-      case '1y': from.setFullYear(now.getFullYear() - 1); break
-    }
-    return {
-      from: from.toISOString().split('T')[0],
-      to: now.toISOString().split('T')[0],
-    }
-  }, [range])
-
   const { data: salesReport } = useQuery({
     queryKey: ['reports', 'sales', range],
-    queryFn: () => api.get<SalesReport>('/reports/sales', { params: new URLSearchParams({ from: dateRange.from, to: dateRange.to }).toString() }).then(r => r.data),
+    queryFn: () => api.get<SalesReport>('/reports/sales', { params: { range } }).then(r => r.data),
   })
 
   const { data: stockReport } = useQuery({
     queryKey: ['reports', 'stock', range],
-    queryFn: () => api.get<StockReport[]>('/reports/stock', { params: new URLSearchParams({ from: dateRange.from, to: dateRange.to }).toString() }).then(r => r.data),
+    queryFn: () => api.get<StockReport[]>('/reports/stock', { params: { range } }).then(r => r.data),
   })
 
   const { data: wasteReport } = useQuery({
     queryKey: ['reports', 'waste', range],
-    queryFn: () => api.get<WasteReport>('/reports/waste', { params: new URLSearchParams({ from: dateRange.from, to: dateRange.to }).toString() }).then(r => r.data),
+    queryFn: () => api.get<WasteReport>('/reports/waste', { params: { range } }).then(r => r.data),
   })
 
   const { data: wasteSummary } = useQuery({
     queryKey: ['reports', 'waste-summary', range],
-    queryFn: () => api.get<WasteSummary>('/reports/waste-summary', { params: new URLSearchParams({ from: dateRange.from, to: dateRange.to }).toString() }).then(r => r.data),
+    queryFn: () => api.get<WasteSummary>('/reports/waste-summary', { params: { range } }).then(r => r.data),
   })
 
-const periodOptions: { value: string; label: string }[] = [
-  { value: '7d', label: '7 дней' },
-  { value: '30d', label: '30 дней' },
-  { value: '90d', label: '90 дней' },
-  { value: '1y', label: '1 год' },
-]
-
-// Used in Select component below
+  const periodOptions: { value: string; label: string }[] = [
+    { value: '7d', label: '7 дней' },
+    { value: '30d', label: '30 дней' },
+    { value: '90d', label: '90 дней' },
+    { value: '1y', label: '1 год' },
+  ]
 
 
   const handleExport = async (format: 'json' | 'csv' | 'excel') => {
     try {
       const response = await api.get(`/reports/${activeTab}`, {
-        params: new URLSearchParams({ format, period: range }).toString(),
+        params: { format, range },
         responseType: 'blob',
       })
       const blob = new Blob([response.data], { type: String(response.headers['content-type'] ?? 'application/octet-stream') })
@@ -153,18 +136,18 @@ const periodOptions: { value: string; label: string }[] = [
 
   return (
     <>
-      <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="@container space-y-6">
+        <div className="page-heading">
           <div>
             <h1 className="page-title">Отчёты и аналитика</h1>
             <p className="page-subtitle">Финансовые показатели, продажи и списания</p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="report-actions">
             <Select
               value={range}
               onChange={(e) => setRange(e.target.value as '7d' | '30d' | '90d' | '1y')}
               options={periodOptions}
-              className="w-40"
+              aria-label="Период"
             />
             <Select
               value={exportFormat}
@@ -174,7 +157,7 @@ const periodOptions: { value: string; label: string }[] = [
                 { value: 'csv', label: 'CSV' },
                 { value: 'excel', label: 'Excel' },
               ]}
-              className="w-32"
+              aria-label="Формат экспорта"
             />
             <Button variant="outline" leftIcon={<Download className="w-4 h-4" />} onClick={() => handleExport(exportFormat)}>
               Экспорт
@@ -183,7 +166,7 @@ const periodOptions: { value: string; label: string }[] = [
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b-2 border-border mb-6">
+        <div className="page-tabs">
           {[
             { id: 'summary', label: 'Сводка', icon: BarChart3 },
             { id: 'dishes', label: 'По блюдам', icon: FileText },
@@ -193,6 +176,7 @@ const periodOptions: { value: string; label: string }[] = [
           ].map(tab => (
             <button
               key={tab.id}
+              aria-pressed={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id as any)}
               className={clsx(
                 'px-6 py-3 font-ui font-bold text-sm uppercase border-b-3 -mb-px transition-colors flex items-center gap-2',
@@ -210,36 +194,30 @@ const periodOptions: { value: string; label: string }[] = [
         {/* Summary Tab */}
         {activeTab === 'summary' && (
           <div className="space-y-6">
-            <div className="grid grid-3 grid-6">
+            <div className="grid grid-cols-1 @md:grid-cols-2 @2xl:grid-cols-3 @min-[88rem]:grid-cols-6">
               <Card variant="stat">
                 <StatLabel>Выручка</StatLabel>
-                <StatValue>{formatCurrency(salesReport?.total_revenue || 0)}</StatValue>
-                <StatTrend positive={true}>+12.5% к прошлому периоду</StatTrend>
+                <StatValue className="money">{formatCurrency(salesReport?.total_revenue || 0)}</StatValue>
               </Card>
               <Card variant="stat">
                 <StatLabel>Себестоимость</StatLabel>
-                <StatValue className="text-warning">{formatCurrency(salesReport?.total_cost || 0)}</StatValue>
-                <StatTrend positive={false}>+8.2% к прошлому периоду</StatTrend>
+                <StatValue className="money">{formatCurrency(salesReport?.total_cost || 0)}</StatValue>
               </Card>
               <Card variant="stat">
                 <StatLabel>Валовая прибыль</StatLabel>
-                <StatValue className="text-success">{formatCurrency(salesReport?.total_profit || 0)}</StatValue>
-                <StatTrend positive={true}>+19.3% к прошлому периоду</StatTrend>
+                <StatValue className="money text-success">{formatCurrency(salesReport?.total_profit || 0)}</StatValue>
               </Card>
               <Card variant="stat">
                 <StatLabel>Маржинальность</StatLabel>
-                <StatValue>{formatPercentage(salesReport?.total_revenue ? ((salesReport.total_profit / salesReport.total_revenue) * 100) : 0)}</StatValue>
-                <StatTrend positive={true}>+2.1 п.п.</StatTrend>
+                <StatValue className="money">{formatPercentage(salesReport?.total_revenue ? ((salesReport.total_profit / salesReport.total_revenue) * 100) : 0)}</StatValue>
               </Card>
               <Card variant="stat">
                 <StatLabel>Порций продано</StatLabel>
-                <StatValue>{formatNumber(salesReport?.total_portions || 0)}</StatValue>
-                <StatTrend positive={true}>+234 порции</StatTrend>
+                <StatValue className="money">{formatNumber(salesReport?.total_portions || 0)}</StatValue>
               </Card>
               <Card variant="stat">
                 <StatLabel>Средний чек</StatLabel>
-                <StatValue>{formatCurrency(salesReport?.total_revenue && salesReport?.total_portions ? salesReport.total_revenue / salesReport.total_portions : 0)}</StatValue>
-                <StatTrend positive={false}>-15 ₽</StatTrend>
+                <StatValue className="money">{formatCurrency(salesReport?.total_revenue && salesReport?.total_portions ? salesReport.total_revenue / salesReport.total_portions : 0)}</StatValue>
               </Card>
             </div>
 
@@ -264,15 +242,15 @@ const periodOptions: { value: string; label: string }[] = [
                   <Tbody>
                     {(salesReport?.items || []).map((dish, index) => (
                       <Tr key={dish.dish_id}>
-                        <Td className="font-ui font-bold text-lg text-text-muted">{index + 1}</Td>
-                        <Td className="font-medium">{dish.dish_name}</Td>
-                        <Td className="text-right font-mono">{formatNumber(dish.portions)}</Td>
-                        <Td className="text-right font-mono">{formatCurrency(dish.revenue)}</Td>
-                        <Td className="text-right font-mono text-warning">{formatCurrency(dish.cost)}</Td>
-                        <Td className="text-right font-mono text-success">{formatCurrency(dish.profit)}</Td>
-                        <Td className="text-right">
+                        <Td data-label="#" className="font-ui font-bold text-lg text-text-muted">{index + 1}</Td>
+                        <Td data-label="Блюдо" className="font-medium">{dish.dish_name}</Td>
+                        <Td data-label="Порций" className="text-right font-mono">{formatNumber(dish.portions)}</Td>
+                        <Td data-label="Выручка" className="text-right font-mono">{formatCurrency(dish.revenue)}</Td>
+                        <Td data-label="Себестоимость" className="text-right font-mono text-warning">{formatCurrency(dish.cost)}</Td>
+                        <Td data-label="Прибыль" className="text-right font-mono text-success">{formatCurrency(dish.profit)}</Td>
+                        <Td data-label="Маржа" className="text-right">
                           <span className={clsx('font-mono font-bold', dish.profit > 0 ? 'text-success' : 'text-error')}>
-                            {formatPercentage((dish.profit / dish.revenue) * 100)}
+                            {formatPercentage(dish.revenue ? (dish.profit / dish.revenue) * 100 : 0)}
                           </span>
                         </Td>
                       </Tr>
@@ -306,13 +284,13 @@ const periodOptions: { value: string; label: string }[] = [
                 <Tbody>
                   {(salesReport?.items || []).map((dish) => (
                     <Tr key={dish.dish_id}>
-                      <Td className="font-medium">{dish.dish_name}</Td>
-                      <Td className="text-text-muted">—</Td>
-                      <Td className="text-right font-mono">{formatNumber(dish.portions)}</Td>
-                      <Td className="text-right font-mono">{formatCurrency(dish.revenue)}</Td>
-                      <Td className="text-right font-mono text-success">{formatCurrency(dish.profit)}</Td>
-                      <Td className="text-right">{formatPercentage((dish.profit / dish.revenue) * 100)}</Td>
-                      <Td className="text-right font-mono">{formatCurrency(dish.revenue / dish.portions)}</Td>
+                      <Td data-label="Блюдо" className="font-medium">{dish.dish_name}</Td>
+                      <Td data-label="Категория" className="text-text-muted">—</Td>
+                      <Td data-label="Продано" className="text-right font-mono">{formatNumber(dish.portions)}</Td>
+                      <Td data-label="Выручка" className="text-right font-mono">{formatCurrency(dish.revenue)}</Td>
+                      <Td data-label="Прибыль" className="text-right font-mono text-success">{formatCurrency(dish.profit)}</Td>
+                      <Td data-label="Маржа" className="text-right">{formatPercentage(dish.revenue ? (dish.profit / dish.revenue) * 100 : 0)}</Td>
+                      <Td data-label="Ср. цена" className="text-right font-mono">{formatCurrency(dish.revenue / dish.portions)}</Td>
                     </Tr>
                   ))}
                 </Tbody>
@@ -344,12 +322,12 @@ const periodOptions: { value: string; label: string }[] = [
                     <Tbody>
                       {wasteReport.items.map(item => (
                         <Tr key={`${item.batch_number}-${item.date}`}>
-                          <Td className="font-mono text-sm">{formatDate(item.date)}</Td>
-                          <Td className="font-medium">{item.product_name}</Td>
-                          <Td className="font-mono text-sm">{item.batch_number}</Td>
-                          <Td className="text-right font-mono">{formatNumber(item.quantity, 3)}</Td>
-                          <Td className="text-right font-mono text-error">{formatCurrency(item.total_cost)}</Td>
-                          <Td>
+                          <Td data-label="Дата" className="font-mono text-sm">{formatDate(item.date)}</Td>
+                          <Td data-label="Продукт" className="font-medium">{item.product_name}</Td>
+                          <Td data-label="Партия" className="font-mono text-sm">{item.batch_number}</Td>
+                          <Td data-label="Количество" className="text-right font-mono">{formatNumber(item.quantity, 3)}</Td>
+                          <Td data-label="Стоимость" className="text-right font-mono text-error">{formatCurrency(item.total_cost)}</Td>
+                          <Td data-label="Причина">
                             <Badge variant="error">{item.reason}</Badge>
                           </Td>
                         </Tr>
@@ -369,15 +347,15 @@ const periodOptions: { value: string; label: string }[] = [
                   <div className="grid grid-3 gap-4">
                     <Card variant="stat">
                       <StatLabel>Всего списано</StatLabel>
-                      <StatValue className="text-error">{formatCurrency(wasteSummary.total_waste_cost)}</StatValue>
+                      <StatValue className="money text-error">{formatCurrency(wasteSummary.total_waste_cost)}</StatValue>
                     </Card>
                     <Card variant="stat">
                       <StatLabel>Количество операций</StatLabel>
-                      <StatValue>{wasteSummary.waste_count}</StatValue>
+                      <StatValue className="money">{wasteSummary.waste_count}</StatValue>
                     </Card>
                     <Card variant="stat">
                       <StatLabel>Топ причины</StatLabel>
-                      <StatValue className="text-sm">
+                      <StatValue className="money text-sm">
                         {wasteSummary.top_wasted_products.map((w, i) => (
                           <span key={i} className="block text-sm">{w.name}: {w.count} ({formatCurrency(w.cost)})</span>
                         ))}
@@ -391,7 +369,7 @@ const periodOptions: { value: string; label: string }[] = [
         )}
 
         {/* Turnover Tab */}
-{activeTab === 'turnover' && (
+        {activeTab === 'turnover' && (
           <Card>
             <CardHeader>
               <CardTitle>Оборачиваемость запасов</CardTitle>
@@ -405,17 +383,17 @@ const periodOptions: { value: string; label: string }[] = [
                     <Th className="text-right">Продано порций</Th>
                     <Th className="text-right">Выручка</Th>
                     <Th className="text-right">Себестоимость</Th>
-                    <th className="text-right">Маржа</th>
+                    <Th className="text-right">Маржа</Th>
                   </Tr>
                 </Thead>
                 <Tbody>
                   {(salesReport?.items || []).map((item) => (
                     <Tr key={item.dish_id}>
-                      <Td className="font-medium">{item.dish_name}</Td>
-                      <Td className="text-right font-mono">{formatNumber(item.portions)}</Td>
-                      <Td className="text-right font-mono">{formatCurrency(item.revenue)}</Td>
-                      <Td className="text-right font-mono">{formatCurrency(item.cost)}</Td>
-                      <td className="text-right">{formatPercentage((item.profit / item.revenue) * 100)}</td>
+                      <Td data-label="Блюдо" className="font-medium">{item.dish_name}</Td>
+                      <Td data-label="Продано порций" className="text-right font-mono">{formatNumber(item.portions)}</Td>
+                      <Td data-label="Выручка" className="text-right font-mono">{formatCurrency(item.revenue)}</Td>
+                      <Td data-label="Себестоимость" className="text-right font-mono">{formatCurrency(item.cost)}</Td>
+                      <Td data-label="Маржа" className="text-right">{formatPercentage(item.revenue ? (item.profit / item.revenue) * 100 : 0)}</Td>
                     </Tr>
                   ))}
                 </Tbody>
@@ -447,14 +425,14 @@ const periodOptions: { value: string; label: string }[] = [
                 <Tbody>
                   {stockReport.map(item => (
                     <Tr key={item.product_id}>
-                      <Td className="font-mono text-sm">{item.product_sku}</Td>
-                      <Td className="font-medium">{item.product_name}</Td>
-                      <Td>{item.unit}</Td>
-                      <Td className="text-right font-mono">{formatWeight(item.total_quantity, item.unit)}</Td>
-                      <Td className="text-right font-mono">{formatWeight(item.min_stock_level, item.unit)}</Td>
-                      <Td className="text-text-muted">{item.batches_count}</Td>
-                      <Td className="text-text-muted font-mono text-sm">{item.earliest_expiry ? formatDate(item.earliest_expiry) : '—'}</Td>
-                      <Td>
+                      <Td data-label="SKU" className="font-mono text-sm">{item.product_sku}</Td>
+                      <Td data-label="Название" className="font-medium">{item.product_name}</Td>
+                      <Td data-label="Ед. изм.">{item.unit}</Td>
+                      <Td data-label="Остаток" className="text-right font-mono">{formatWeight(item.total_quantity, item.unit)}</Td>
+                      <Td data-label="Мин. уровень" className="text-right font-mono">{formatWeight(item.min_stock_level, item.unit)}</Td>
+                      <Td data-label="Партий" className="text-text-muted">{item.batches_count}</Td>
+                      <Td data-label="Ближайший срок" className="text-text-muted font-mono text-sm">{item.earliest_expiry ? formatDate(item.earliest_expiry) : '—'}</Td>
+                      <Td data-label="Статус">
                         <Badge variant={item.is_low_stock ? 'error' : 'success'}>
                           {item.is_low_stock ? 'Низкий' : 'Норма'}
                         </Badge>
@@ -468,7 +446,7 @@ const periodOptions: { value: string; label: string }[] = [
         )}
 
         {/* Empty state */}
-{!salesReport && !wasteReport && !stockReport && (
+        {!salesReport && !wasteReport && !stockReport && (
           <Card>
             <CardBody className="text-center py-16">
               <BarChart3 className="w-16 h-16 mx-auto mb-4 text-text-muted/30" strokeWidth={1.5} />
@@ -478,13 +456,5 @@ const periodOptions: { value: string; label: string }[] = [
         )}
       </div>
     </>
-  )
-}
-
-function StatTrend({ positive, children }: { positive: boolean; children: React.ReactNode }) {
-  return (
-    <div className={clsx('stat-trend', positive ? 'positive' : 'negative')}>
-      {children}
-    </div>
   )
 }

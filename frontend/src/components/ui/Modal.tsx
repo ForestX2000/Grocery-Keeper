@@ -1,5 +1,5 @@
-import { ReactNode, useEffect, useCallback } from 'react'
-import { createPortal } from 'react-dom'
+import type { ReactNode } from 'react'
+import { Dialog } from './Dialog'
 import { X } from 'lucide-react'
 import { clsx } from 'clsx'
 
@@ -24,26 +24,6 @@ export function Modal({
   closeOnOverlayClick = true,
   closeOnEscape = true,
 }: ModalProps) {
-  const handleEscape = useCallback(
-    (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && closeOnEscape) {
-        onClose()
-      }
-    },
-    [onClose, closeOnEscape]
-  )
-
-  useEffect(() => {
-    if (isOpen) {
-      document.addEventListener('keydown', handleEscape)
-      document.body.style.overflow = 'hidden'
-    }
-    return () => {
-      document.removeEventListener('keydown', handleEscape)
-      document.body.style.overflow = 'unset'
-    }
-  }, [isOpen, handleEscape])
-
   if (!isOpen) return null
 
   const sizeClasses = {
@@ -54,28 +34,30 @@ export function Modal({
     full: 'max-w-[90vw]',
   }
 
-  const modalContent = (
-    <div className="modal-overlay" onClick={closeOnOverlayClick ? onClose : undefined}>
-      <div className={clsx('modal', sizeClasses[size])} onClick={(e) => e.stopPropagation()}>
-        {(title || footer) && (
-          <div className="modal-header">
-            {title && <h2 className="modal-title">{title}</h2>}
-            <button
-              className="modal-close"
-              onClick={onClose}
-              aria-label="Закрыть"
-            >
-              <X className="w-5 h-5" strokeWidth={3} />
-            </button>
-          </div>
-        )}
-        <div className="modal-body">{children}</div>
-        {footer && <div className="modal-footer">{footer}</div>}
-      </div>
-    </div>
+  return (
+    <Dialog
+      label={title || 'Диалог'}
+      className={clsx('modal', sizeClasses[size])}
+      onClose={onClose}
+      closeOnEscape={closeOnEscape}
+      closeOnOverlayClick={closeOnOverlayClick}
+    >
+      {(title || footer) && (
+        <div className="modal-header">
+          {title && <h2 className="modal-title">{title}</h2>}
+          <button
+            className="modal-close"
+            onClick={onClose}
+            aria-label="Закрыть"
+          >
+            <X className="w-5 h-5" strokeWidth={3} />
+          </button>
+        </div>
+      )}
+      <div className="modal-body">{children}</div>
+      {footer && <div className="modal-footer">{footer}</div>}
+    </Dialog>
   )
-
-  return createPortal(modalContent, document.body)
 }
 
 interface ConfirmModalProps {

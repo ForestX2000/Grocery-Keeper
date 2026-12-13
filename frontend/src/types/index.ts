@@ -79,6 +79,7 @@ export interface Dish {
   created_at: number
   updated_at: number
   recipe_items?: RecipeItem[]
+  recipe_revision?: string
   available_portions?: number
   is_in_stop_list?: boolean
   stop_list_reason?: string | null
@@ -165,6 +166,7 @@ export interface StockLevel {
   product_sku: string
   unit: string
   total_quantity: number
+  total_value: number
   batches_count: number
   earliest_expiry: string | null
   is_low_stock: boolean

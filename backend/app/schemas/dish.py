@@ -1,26 +1,36 @@
-from datetime import datetime
-from pydantic import BaseModel, Field, ConfigDict
-from typing import Optional, List
+from decimal import Decimal
+from pydantic import BaseModel, Field, ConfigDict, field_validator
+from typing import Annotated, Optional, List
+
+
+# Match the stock precision and recipe_items.quantity_per_portion NUMERIC(10, 3).
+PortionQuantity = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=3)]
 
 
 class RecipeItemBase(BaseModel):
     product_id: int
-    quantity_per_portion: float = Field(..., gt=0)
-    unit: str = Field(..., min_length=1, max_length=20)
     notes: Optional[str] = None
     sort_order: int = 0
 
 
 class RecipeItemCreate(RecipeItemBase):
-    pass
+    quantity_per_portion: PortionQuantity
+    unit: Optional[str] = Field(None, max_length=20)
 
 
 class RecipeItemUpdate(BaseModel):
     product_id: Optional[int] = None
-    quantity_per_portion: Optional[float] = Field(None, gt=0)
+    quantity_per_portion: Optional[PortionQuantity] = None
     unit: Optional[str] = Field(None, min_length=1, max_length=20)
     notes: Optional[str] = None
     sort_order: Optional[int] = None
+
+    @field_validator("product_id", "quantity_per_portion", "sort_order")
+    @classmethod
+    def reject_explicit_null(cls, value):
+        if value is None:
+            raise ValueError("Поле не может быть пустым")
+        return value
 
 
 class RecipeItemRead(RecipeItemBase):
@@ -28,6 +38,8 @@ class RecipeItemRead(RecipeItemBase):
 
     id: int
     dish_id: int
+    quantity_per_portion: float
+    unit: str
 
 
 class RecipeItemWithProduct(RecipeItemRead):
@@ -59,6 +71,7 @@ class DishUpdate(BaseModel):
     popularity_score: Optional[float] = Field(None, ge=0)
     prep_time_minutes: Optional[int] = Field(None, ge=0)
     recipe: Optional[List[RecipeItemCreate]] = None
+    expected_recipe_revision: Optional[str] = None
 
 
 class DishRead(DishBase):
@@ -70,6 +83,7 @@ class DishRead(DishBase):
 
 
 class DishWithRecipe(DishRead):
+    recipe_revision: str = ""
     recipe: List[RecipeItemWithProduct] = []
     # Kept for backwards compatibility with the current frontend list views.
     recipe_items: List[RecipeItemWithProduct] = []

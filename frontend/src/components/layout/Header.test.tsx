@@ -10,6 +10,20 @@ vi.mock('../../store/authStore', () => ({
   useAuthStore: vi.fn(),
 }))
 
+vi.mock('../../hooks/useInventoryAlerts', () => ({
+  useInventoryAlerts: () => ({
+    expiring: {
+      data: [{
+        batch_id: 1,
+        product_name: 'Молоко',
+        batch_number: 'МОЛ-001',
+        expires_at: '2026-12-14T12:00:00Z',
+      }],
+    },
+    stopList: { data: [{ id: 1, dish: { name: 'Омлет' }, reason: 'Не хватает ингредиентов' }] },
+  }),
+}))
+
 const mockUser = {
   id: 1,
   email: 'admin@example.com',
@@ -37,14 +51,14 @@ describe('Header', () => {
   })
 
   it('renders search input', () => {
-    render(<Header />, { wrapper })
+    render(<Header mobile={false} />, { wrapper })
 
     const searchInput = screen.getByPlaceholderText('Поиск продуктов, блюд, партий...')
     expect(searchInput).toBeInTheDocument()
   })
 
   it('renders notifications button with badge', () => {
-    render(<Header />, { wrapper })
+    render(<Header mobile={false} />, { wrapper })
 
     const notificationsButton = screen.getByLabelText('2 непрочитанных уведомлений')
     expect(notificationsButton).toBeInTheDocument()
@@ -52,25 +66,26 @@ describe('Header', () => {
   })
 
   it('shows user name in header button', () => {
-    render(<Header />, { wrapper })
+    render(<Header mobile={false} />, { wrapper })
 
     expect(screen.getByText('System Administrator')).toBeInTheDocument()
   })
 
   it('opens notifications dropdown on click', () => {
-    render(<Header />, { wrapper })
+    render(<Header mobile={false} />, { wrapper })
 
     const notificationsButton = screen.getByLabelText('2 непрочитанных уведомлений')
     fireEvent.click(notificationsButton)
 
     expect(screen.getByText('Уведомления')).toBeInTheDocument()
-    expect(screen.getByText('Партия МОЛ-001 истекает завтра')).toBeInTheDocument()
-    expect(screen.getByText('Стоп-лист обновлен: 3 блюда недоступны')).toBeInTheDocument()
-    expect(screen.getByText('Принята поставка от ООО "Ферма"')).toBeInTheDocument()
+    expect(screen.getByText('Молоко · МОЛ-001')).toBeInTheDocument()
+    expect(screen.getByText('В стоп-листе · Омлет')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Прочитать все' }))
+    expect(notificationsButton).toHaveAccessibleName('Уведомления')
   })
 
   it('opens user menu on click', () => {
-    render(<Header />, { wrapper })
+    render(<Header mobile={false} />, { wrapper })
 
     const userButton = screen.getByLabelText('Меню пользователя')
     fireEvent.click(userButton)
@@ -97,7 +112,7 @@ describe('Header', () => {
         user: { ...mockUser, role },
       })
 
-      const { unmount } = render(<Header />, { wrapper })
+      const { unmount } = render(<Header mobile={false} />, { wrapper })
       const userButton = screen.getByLabelText('Меню пользователя')
       fireEvent.click(userButton)
       expect(screen.getByText(label)).toBeInTheDocument()

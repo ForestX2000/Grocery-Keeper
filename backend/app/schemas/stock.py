@@ -76,6 +76,7 @@ class StockLevelRead(BaseModel):
     product_sku: str
     unit: str
     total_quantity: float
+    total_value: float
     batches_count: int
     earliest_expiry: Optional[datetime] = None
     is_low_stock: bool

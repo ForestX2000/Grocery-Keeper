@@ -160,7 +160,7 @@ async def list_products(
             | (stock_subquery.c.total_stock <= Product.min_stock_level)
         )
 
-    result = await db.execute(query.order_by(Product.name).offset(skip).limit(limit))
+    result = await db.execute(query.order_by(Product.name, Product.id).offset(skip).limit(limit))
     items = []
     for product, total_stock, batches_count in result.all():
         total = float(total_stock or 0)

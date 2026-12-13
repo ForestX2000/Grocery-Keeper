@@ -31,8 +31,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             id={inputId}
             className={clsx(
               'input',
-              leftIcon && 'pl-10',
-              rightIcon && 'pr-10',
+              leftIcon && 'input-with-left-icon',
+              rightIcon && 'input-with-right-icon',
               error && 'input-error',
               className
             )}
@@ -41,7 +41,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             {...props}
           />
           {rightIcon && (
-            <div className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none z-10">
+            <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center text-text-muted">
               {rightIcon}
             </div>
           )}

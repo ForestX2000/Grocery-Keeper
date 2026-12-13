@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from decimal import Decimal
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,7 +31,7 @@ class DishWriteOff:
 async def get_batches_fefo(
     db: AsyncSession,
     product_id: int,
-    needed_quantity: float,
+    needed_quantity: float | Decimal,
     *,
     for_update: bool = False,
 ) -> list[Batch]:
@@ -54,14 +55,14 @@ async def get_batches_fefo(
 
     result = await db.execute(query)
     batches = list(result.scalars().all())
-    available = sum(float(batch.quantity_remaining) for batch in batches)
+    available = sum(Decimal(str(batch.quantity_remaining)) for batch in batches)
 
-    if available < needed_quantity:
+    if available < Decimal(str(needed_quantity)):
         product_result = await db.execute(select(Product).where(Product.id == product_id))
         product = product_result.scalar_one_or_none()
         if product is None:
             raise NotFoundError("Product", product_id)
-        raise InsufficientStockError(product.name, needed_quantity, available)
+        raise InsufficientStockError(product.name, float(needed_quantity), available)
 
     return batches
 
@@ -92,15 +93,16 @@ async def write_off_for_dish(
     if dish is None:
         raise NotFoundError("Dish", dish_id)
 
-    recipe_items = sorted(dish.recipe_items, key=lambda item: item.sort_order)
+    # Always lock stock in product order, independently of the recipe display order.
+    recipe_items = sorted(dish.recipe_items, key=lambda item: item.product_id)
     if not recipe_items:
         raise ValueError("Dish has no recipe")
 
     # Validate and allocate everything first. This avoids partially prepared
     # dishes even when the service is used outside the request transaction.
-    allocations: list[tuple[RecipeItem, Batch, float]] = []
+    allocations: list[tuple[RecipeItem, Batch, Decimal]] = []
     for item in recipe_items:
-        quantity_per_portion = float(item.quantity_per_portion)
+        quantity_per_portion = Decimal(str(item.quantity_per_portion))
         if quantity_per_portion <= 0:
             raise ValueError(f"Invalid recipe quantity for product {item.product_id}")
 
@@ -108,7 +110,7 @@ async def write_off_for_dish(
         remaining = needed
         batches = await get_batches_fefo(db, item.product_id, needed, for_update=True)
         for batch in batches:
-            take = min(float(batch.quantity_remaining), remaining)
+            take = min(Decimal(str(batch.quantity_remaining)), remaining)
             if take <= 0:
                 continue
             allocations.append((item, batch, take))
@@ -118,7 +120,7 @@ async def write_off_for_dish(
 
     write_offs: list[DishWriteOff] = []
     for item, batch, quantity in allocations:
-        quantity_before = float(batch.quantity_remaining)
+        quantity_before = Decimal(str(batch.quantity_remaining))
         quantity_after = quantity_before - quantity
         movement = StockMovement(
             batch_id=batch.id,
@@ -177,7 +179,13 @@ async def adjust_inventory(
 
 
 async def calc_dish_availability(db: AsyncSession, dish_id: int) -> int:
-    """Calculate available portions with one grouped stock query."""
+    return (await get_dish_availability(db, [dish_id])).get(dish_id, 0)
+
+
+async def get_dish_availability(db: AsyncSession, dish_ids: list[int]) -> dict[int, int]:
+    """Compute each dish's limiting ingredient in a single stock query."""
+    if not dish_ids:
+        return {}
     stock_subquery = (
         select(
             Batch.product_id.label("product_id"),
@@ -188,22 +196,15 @@ async def calc_dish_availability(db: AsyncSession, dish_id: int) -> int:
         .subquery()
     )
     result = await db.execute(
-        select(RecipeItem.quantity_per_portion, stock_subquery.c.total_quantity)
+        select(RecipeItem.dish_id, RecipeItem.quantity_per_portion, stock_subquery.c.total_quantity)
         .outerjoin(stock_subquery, stock_subquery.c.product_id == RecipeItem.product_id)
-        .where(RecipeItem.dish_id == dish_id)
+        .where(RecipeItem.dish_id.in_(dish_ids))
     )
-    rows = result.all()
-    if not rows:
-        return 0
-
-    available_portions: list[int] = []
-    for quantity_per_portion, total_quantity in rows:
-        quantity = float(quantity_per_portion)
-        if quantity <= 0 or total_quantity is None or float(total_quantity) <= 0:
-            return 0
-        available_portions.append(int(float(total_quantity) / quantity))
-
-    return min(available_portions, default=0)
+    portions: dict[int, int] = {}
+    for dish_id, required, stock in result:
+        available = int(stock // required) if stock and required > 0 else 0
+        portions[dish_id] = min(portions.get(dish_id, available), available)
+    return portions
 
 
 async def get_stock_levels(
@@ -218,6 +219,7 @@ async def get_stock_levels(
             func.coalesce(func.sum(Batch.quantity_remaining), 0).label("total_quantity"),
             func.count(Batch.id).label("batches_count"),
             func.min(Batch.expires_at).label("earliest_expiry"),
+            func.sum(Batch.quantity_remaining * Batch.unit_cost).label("total_value"),
         )
         .outerjoin(
             Batch,
@@ -236,7 +238,7 @@ async def get_stock_levels(
 
     result = await db.execute(query)
     stock_levels: list[dict] = []
-    for product, total_quantity, batches_count, earliest_expiry in result.all():
+    for product, total_quantity, batches_count, earliest_expiry, total_value in result.all():
         total = float(total_quantity or 0)
         is_low = total <= float(product.min_stock_level)
         if low_stock_only and not is_low:
@@ -250,6 +252,7 @@ async def get_stock_levels(
                 "total_quantity": total,
                 "batches_count": batches_count,
                 "earliest_expiry": earliest_expiry,
+                "total_value": float(total_value or 0),
                 "is_low_stock": is_low,
                 "min_stock_level": float(product.min_stock_level),
             }
