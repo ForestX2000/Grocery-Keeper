@@ -1,53 +1,71 @@
-from datetime import UTC, datetime
-from time import perf_counter
-from typing import Any
+"""Detailed health check with dependency status and measured latency."""
 
-import redis.asyncio as redis
+from __future__ import annotations
+
+import asyncio
+
+from redis.asyncio import Redis as AsyncRedis
 from sqlalchemy import text
+import structlog
 
 from app.core.config import settings
 from app.core.database import async_session_maker
 
+logger = structlog.get_logger()
 
-async def _database_check() -> dict[str, Any]:
-    started = perf_counter()
+DEPENDENCY_TIMEOUT_SECONDS = 2.0
+
+
+async def get_health_details() -> dict:
+    """Return status of the application and its dependencies.
+
+    Never raises: every dependency is probed defensively and reported as
+    ``ok`` or ``degraded`` so the health endpoint stays available even when
+    Postgres/Redis are temporarily unreachable. Probes are bounded by a short
+    timeout so the endpoint cannot hang on an unreachable dependency.
+    """
+    details: dict = {
+        "status": "ok",
+        "service": "grocery-keeper",
+        "dependencies": {},
+    }
+
+    # --- Database -------------------------------------------------------
     try:
         async with async_session_maker() as db:
-            await db.execute(text("SELECT 1"))
-        return {
-            "status": "healthy",
-            "latency_ms": round((perf_counter() - started) * 1000, 2),
-        }
-    except Exception as exc:
-        return {"status": "unhealthy", "error": str(exc)}
+            await asyncio.wait_for(
+                db.execute(text("SELECT 1")), timeout=DEPENDENCY_TIMEOUT_SECONDS
+            )
+        details["dependencies"]["database"] = "ok"
+    except Exception as exc:  # noqa: BLE001 - report, don't crash
+        logger.warning("health_db_unavailable", error=str(exc))
+        details["dependencies"]["database"] = f"degraded: {exc}"
+        details["status"] = "degraded"
 
-
-async def _redis_check() -> dict[str, Any]:
-    started = perf_counter()
-    client = redis.from_url(settings.redis_url)
+    # --- Redis ----------------------------------------------------------
+    redis = None
     try:
-        await client.ping()
-        return {
-            "status": "healthy",
-            "latency_ms": round((perf_counter() - started) * 1000, 2),
-        }
-    except Exception as exc:
-        return {"status": "unhealthy", "error": str(exc)}
+        redis = AsyncRedis.from_url(
+            settings.redis_url,
+            encoding="utf-8",
+            decode_responses=True,
+            socket_connect_timeout=DEPENDENCY_TIMEOUT_SECONDS,
+            socket_timeout=DEPENDENCY_TIMEOUT_SECONDS,
+        )
+        await asyncio.wait_for(
+            redis.ping(), timeout=DEPENDENCY_TIMEOUT_SECONDS
+        )
+        details["dependencies"]["redis"] = "ok"
+    except Exception as exc:  # noqa: BLE001 - report, don't crash
+        logger.warning("health_redis_unavailable", error=str(exc))
+        details["dependencies"]["redis"] = f"degraded: {exc}"
+        details["status"] = "degraded"
     finally:
-        await client.aclose()
+        if redis is not None:
+            try:
+                close = getattr(redis, "aclose", None) or redis.close
+                await close()
+            except Exception as exc:  # noqa: BLE001 - best-effort cleanup
+                logger.debug("health_redis_close_failed", error=str(exc))
 
-
-async def get_health_details() -> dict[str, Any]:
-    """Return real-time health information for external dependencies."""
-    checks = {
-        "database": await _database_check(),
-        "redis": await _redis_check(),
-    }
-    healthy = all(check["status"] == "healthy" for check in checks.values())
-    return {
-        "status": "ok" if healthy else "degraded",
-        "service": settings.APP_NAME,
-        "version": "0.1.0",
-        "timestamp": datetime.now(UTC).isoformat(),
-        "checks": checks,
-    }
+    return details

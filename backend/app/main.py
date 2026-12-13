@@ -19,6 +19,7 @@ from app.tasks.expiration_checker import check_expiring_batches
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from app.core.metrics import MetricsMiddleware, metrics_endpoint
 from app.core.health import get_health_details
+from app.core.seeds import seed_if_empty
 
 
 # Configure structlog
@@ -72,6 +73,15 @@ async def lifespan(app: FastAPI):
             db.add(admin)
             await db.commit()
             logger.info("first_admin_created", email=settings.FIRST_ADMIN_EMAIL)
+
+    # Seed demo data if the database is empty (makes a fresh install runnable
+    # out of the box for demonstrations). Can be disabled with SEED_DEMO_DATA.
+    if settings.SEED_DEMO_DATA:
+        try:
+            async with async_session_maker() as db:
+                await seed_if_empty(db)
+        except Exception as exc:  # noqa: BLE001 - seeding must not block startup
+            logger.warning("demo_seed_failed", error=str(exc))
 
     # Start scheduler
     scheduler.add_job(check_expiring_batches, "cron", hour=6, minute=0, id="expiration_check")

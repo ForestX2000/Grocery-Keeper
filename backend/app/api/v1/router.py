@@ -10,7 +10,6 @@ from app.api.v1.endpoints import (
     stop_list,
     recommendations,
     reports,
-    search,
     ws,
 )
 
@@ -25,5 +24,4 @@ api_router.include_router(stock.router, tags=["Stock"])
 api_router.include_router(stop_list.router, tags=["Stop List"])
 api_router.include_router(recommendations.router, tags=["Recommendations"])
 api_router.include_router(reports.router, tags=["Reports"])
-api_router.include_router(search.router, tags=["Search"])
 api_router.include_router(ws.router, tags=["WebSocket"])

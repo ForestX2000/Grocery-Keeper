@@ -168,20 +168,24 @@ export function Header() {
                 )}
               </div>
               <div className="p-2">
-                <button
-                  type="button"
-                  className="w-full p-2 text-left text-sm text-text hover:bg-bg-secondary transition-colors"
-                  onClick={() => { setUserMenuOpen(false); navigate('/settings') }}
-                >
-                  Профиль
-                </button>
-                <button
-                  type="button"
-                  className="w-full p-2 text-left text-sm text-text hover:bg-bg-secondary transition-colors"
-                  onClick={() => { setUserMenuOpen(false); navigate('/settings') }}
-                >
-                  Настройки
-                </button>
+                {user?.role === 'admin' && (
+                  <>
+                    <button
+                      type="button"
+                      className="w-full p-2 text-left text-sm text-text hover:bg-bg-secondary transition-colors"
+                      onClick={() => { setUserMenuOpen(false); navigate('/settings') }}
+                    >
+                      Профиль
+                    </button>
+                    <button
+                      type="button"
+                      className="w-full p-2 text-left text-sm text-text hover:bg-bg-secondary transition-colors"
+                      onClick={() => { setUserMenuOpen(false); navigate('/settings') }}
+                    >
+                      Настройки
+                    </button>
+                  </>
+                )}
                 <hr className="my-2 border-border-light" />
                 <button
                   type="button"

@@ -1,50 +1,58 @@
 import { Component, ErrorInfo, ReactNode } from 'react'
-import { AlertTriangle } from 'lucide-react'
-import { Button } from './Button'
-import { Card, CardBody } from './Card'
 
 interface Props {
   children: ReactNode
+  fallback?: ReactNode
 }
 
 interface State {
+  hasError: boolean
   error: Error | null
 }
 
+/**
+ * Catch-all error boundary that keeps a crashed branch from blanking the
+ * whole app. Renders children when healthy, a friendly fallback otherwise.
+ */
 export class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null }
+  state: State = { hasError: false, error: null }
 
   static getDerivedStateFromError(error: Error): State {
-    return { error }
+    return { hasError: true, error }
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('Application error boundary:', error, info.componentStack)
+  componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
+    // eslint-disable-next-line no-console
+    console.error('[ErrorBoundary] Uncaught error:', error, errorInfo.componentStack)
   }
 
-  render() {
-    if (!this.state.error) return this.props.children
+  reset = (): void => {
+    this.setState({ hasError: false, error: null })
+  }
 
-    return (
-      <div className="min-h-screen flex items-center justify-center p-6 bg-bg">
-        <Card className="max-w-lg w-full">
-          <CardBody className="text-center space-y-4">
-            <AlertTriangle className="w-12 h-12 mx-auto text-error" strokeWidth={2} />
-            <h1 className="font-display text-2xl font-extrabold">Не удалось отобразить страницу</h1>
-            <p className="text-text-secondary">
-              Обновите страницу или вернитесь на дашборд. Если ошибка повторяется, обратитесь к администратору.
-            </p>
-            <div className="flex justify-center gap-3">
-              <Button variant="outline" onClick={() => this.setState({ error: null })}>
-                Повторить
-              </Button>
-              <Button variant="primary" onClick={() => window.location.assign('/dashboard')}>
-                На дашборд
-              </Button>
-            </div>
-          </CardBody>
-        </Card>
-      </div>
-    )
+  render(): ReactNode {
+    if (this.state.hasError) {
+      if (this.props.fallback) return this.props.fallback
+      return (
+        <div
+          className="flex flex-col items-center justify-center min-h-screen p-6 text-center"
+          role="alert"
+          aria-live="polite"
+        >
+          <h2 className="text-2xl font-bold text-error">Что-то пошло не так</h2>
+          <p className="mt-2 text-text-muted">
+            {this.state.error?.message || 'Произошла неизвестная ошибка'}
+          </p>
+          <button
+            type="button"
+            onClick={this.reset}
+            className="btn btn-primary mt-6"
+          >
+            Попробовать снова
+          </button>
+        </div>
+      )
+    }
+    return this.props.children
   }
 }
