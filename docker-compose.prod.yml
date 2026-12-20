@@ -70,9 +70,7 @@ services:
   frontend:
     image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/grocery-keeper-frontend:latest
     container_name: grocery-keeper-frontend
-    ports:
-      - "80:80"
-      - "443:443"
+    # Не пробрасываем порты наружу — трафик идёт через nginx
     depends_on:
       - backend
     networks:
