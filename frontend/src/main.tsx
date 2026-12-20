@@ -31,7 +31,7 @@ useAuthStore.subscribe((state, previousState) => {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <BrowserRouter basename={import.meta.env.VITE_BASE_PATH || '/'}>
         <ErrorBoundary>
           <App />
         </ErrorBoundary>

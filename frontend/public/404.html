@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Grocery Keeper</title>
+</head>
+<body>
+  <script>
+    // SPA fallback для GitHub Pages.
+    // При прямом открытии вложенного маршрута (например /dishes/12) сервер отдаёт 404.html.
+    // Сохраняем запрошенный путь и перенаправляем на index.html, чтобы
+    // React Router сам обработал маршрут после загрузки приложения.
+    sessionStorage.setItem('gh-pages-redirect', window.location.pathname + window.location.search)
+    const base = window.location.pathname.split('/').slice(0, -1).join('/')
+    window.location.replace((base ? base : '') + '/index.html')
+  </script>
+</body>
+</html>
