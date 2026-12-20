@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { useAuthStore } from './store/authStore'
 import { Layout } from './components/layout/Layout'
 import { LoginPage } from './features/auth/LoginPage'
@@ -37,11 +37,21 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  const navigate = useNavigate()
   const initializeAuth = useAuthStore((state) => state.initializeAuth)
 
   useEffect(() => {
     void initializeAuth()
   }, [initializeAuth])
+
+  // Восстанавливаем запрошенный маршрут после редиректа с 404.html (SPA fallback GitHub Pages)
+  useEffect(() => {
+    const saved = sessionStorage.getItem('gh-pages-redirect')
+    if (saved) {
+      sessionStorage.removeItem('gh-pages-redirect')
+      navigate(saved, { replace: true })
+    }
+  }, [navigate])
 
   return (
     <Routes>
